@@ -27,9 +27,7 @@
 <br>
 
 <p align="center">
-  <a href="https://waiyanwh.github.io/beacon/"><img src="docs/assets/launch-teaser.webp" alt="Beacon launch film: upload once, schedule, and let your AI agent post" width="100%"></a>
-  <br>
-  <a href="https://waiyanwh.github.io/beacon/"><b>▶ Watch the 60-second launch film (with sound)</b></a>
+  <img src="docs/assets/calendar-week.webp" alt="Beacon calendar, week view" width="100%">
 </p>
 
 ## ✨ Features
@@ -121,9 +119,6 @@ Then just ask: *"Post this video to all my channels tomorrow at 7pm"*, *"What di
 15 tools cover the whole workflow: `list_channels`, `import_media_from_url`, `get_upload_url`, `create_post`, `reschedule_post`, `get_post`, `get_analytics` and more. See [docs/mcp.md](docs/mcp.md).
 
 ## 📸 Tour
-
-**Week view: every post, every channel, at a glance**
-<img src="docs/assets/calendar-week.webp" alt="Beacon calendar, week view" width="100%">
 
 **Editor with a live preview for each platform**
 <img src="docs/assets/editor.webp" alt="Post editor with live per-platform preview" width="100%">
