@@ -27,9 +27,9 @@
 <br>
 
 <p align="center">
-  <a href="https://github.com/waiyanwh/beacon/raw/main/docs/assets/beacon-launch.mp4"><img src="docs/assets/launch-teaser.webp" alt="Beacon launch film: upload once, schedule, and let your AI agent post" width="100%"></a>
+  <a href="https://waiyanwh.github.io/beacon/"><img src="docs/assets/launch-teaser.webp" alt="Beacon launch film: upload once, schedule, and let your AI agent post" width="100%"></a>
   <br>
-  <a href="https://github.com/waiyanwh/beacon/raw/main/docs/assets/beacon-launch.mp4"><b>▶ Watch the 60-second launch film (with sound)</b></a>
+  <a href="https://waiyanwh.github.io/beacon/"><b>▶ Watch the 60-second launch film (with sound)</b></a>
 </p>
 
 ## ✨ Features
