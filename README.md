@@ -120,16 +120,17 @@ Then just ask: *"Post this video to all my channels tomorrow at 7pm"*, *"What di
 
 ## 📸 Tour
 
-<table>
-<tr>
-<td width="50%"><img src="docs/assets/editor.webp" alt="Post editor with live preview"><p align="center"><sub>Editor with live per-platform preview</sub></p></td>
-<td width="50%"><img src="docs/assets/calendar-month.webp" alt="Month view"><p align="center"><sub>Month view</sub></p></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/assets/analytics.webp" alt="Analytics"><p align="center"><sub>Analytics</sub></p></td>
-<td width="50%"><img src="docs/assets/media.webp" alt="Media library"><p align="center"><sub>Media library</sub></p></td>
-</tr>
-</table>
+**Editor with a live preview for each platform**
+<img src="docs/assets/editor.webp" alt="Post editor with live per-platform preview" width="100%">
+
+**Month view**
+<img src="docs/assets/calendar-month.webp" alt="Month view" width="100%">
+
+**Analytics**
+<img src="docs/assets/analytics.webp" alt="Analytics" width="100%">
+
+**Media library**
+<img src="docs/assets/media.webp" alt="Media library" width="100%">
 
 ## 📚 Documentation
 

@@ -509,3 +509,4 @@ span.p, span.pic { display: flex !important; align-items: center; justify-conten
 .chip .body.stacked { flex-direction: column; gap: 8px; }
 .chip .body.stacked .avs { flex-wrap: wrap; row-gap: 8px; }
 .chip .body.stacked .text { width: 100%; }
+.hour .nowbadge { white-space: nowrap; }
