@@ -1,0 +1,52 @@
+{% import "icons.html" as i %}
+{% import "macros.html" as m %}
+<div class="overlay" data-modal id="post-show" {% if live %}hx-get="/posts/{{ post.id }}" hx-trigger="every 3s" hx-swap="outerHTML" hx-target="this"{% endif %}>
+  <div class="modal-pos" data-backdrop>
+    <div class="modal" style="width:760px">
+      <div class="mtitle">{{ post.title or (post.media.filename if post.media else 'Post') }}</div>
+      <button class="mclose" type="button" data-close>{{ i.close() }}</button>
+      <div style="display:flex;gap:16px;align-items:flex-start">
+        {% if post.media and post.media.has_thumb %}<img src="/media/{{ post.media.id }}/thumb" style="width:180px;border-radius:8px" alt="">{% endif %}
+        <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
+          <div class="muted">{% if post.scheduled_at %}{{ post.local_date }} at {{ post.local_time }}{% else %}Draft (no time){% endif %}</div>
+          {% if post.media %}<div class="small muted">{{ post.media.filename }} · {{ post.media.size|filesize }}{% if post.media.duration %} · {{ post.media.duration|duration }}{% endif %}</div>{% endif %}
+          {% if post.caption %}<div class="caption-box" data-copy-src="cap-{{ post.id }}">{{ post.caption }}</div>{% endif %}
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        {% for t in post.targets %}
+        <div class="tgt">
+          <div class="ch-avatar">{{ m.tpic(t, 'pic') }}{% if t.platform == 'youtube' %}<img class="badge-yt" src="/assets/img/youtube.svg" alt="">{% else %}<img class="badge-img" src="/assets/img/{{ t.platform }}.png" alt="">{% endif %}</div>
+          <div class="info">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>{{ t.account_name }}</b><span class="state {{ t.state }}">{{ m.state_label(t.state) }}</span>
+              {% if t.attempt > 0 and t.state not in ['published','failed'] %}<span class="small muted">try {{ t.attempt + 1 }}</span>{% endif %}</div>
+            {% if t.state in ['uploading','processing','publishing'] and post.media %}
+              <div class="up-item"><div class="bar"><div style="width:{{ (t.progress_bytes / post.media.size * 100)|round(1) }}%"></div></div>
+              <div class="small muted">{{ t.progress_bytes|filesize }} of {{ post.media.size|filesize }}{% if t.state == 'processing' %} · platform is processing the video{% endif %}</div></div>
+            {% endif %}
+            {% if t.next_retry_at and t.state not in ['published','failed'] %}<div class="small muted">Next try at <span data-ts="{{ t.next_retry_at }}"></span></div>{% endif %}
+            {% if t.state == 'inbox_sent' %}<div class="note-box">Open the TikTok app → notifications → finish the post. Paste the caption there.</div>{% endif %}
+            {% if t.last_error %}<pre class="raw">{{ t.last_error }}</pre>{% endif %}
+          </div>
+          <div class="acts">
+            {% if t.external_url %}<a class="btn outline sm" href="{{ t.external_url }}" target="_blank" rel="noopener">Open</a>{% endif %}
+            {% if t.platform == 'tiktok' or t.state == 'inbox_sent' %}<button type="button" class="btn simple sm" data-copy="{{ t.caption or post.caption }}">Copy caption</button>{% endif %}
+            {% if t.state in ['failed','unknown','canceled'] %}<button class="btn primary sm" hx-post="/targets/{{ t.id }}/retry" hx-swap="none">{{ 'Resume' if t.has_session else 'Retry' }}</button>{% endif %}
+            {% if t.state in ['uploading','processing'] and t.next_retry_at %}<button class="btn primary sm" hx-post="/targets/{{ t.id }}/retry" hx-swap="none">Try now</button>{% endif %}
+            {% if t.state in ['unknown','inbox_sent','failed'] %}<button class="btn simple sm" hx-post="/targets/{{ t.id }}/done" hx-swap="none" title="Use this if you checked and it did go out">Mark published</button>{% endif %}
+            {% if t.state in ['scheduled','draft','failed','unknown'] %}<button class="btn danger-text sm" hx-post="/targets/{{ t.id }}/cancel" hx-swap="none" data-confirm-yes="Yes, cancel it!" hx-confirm="Cancel posting to {{ t.account_name }}?">Cancel</button>{% endif %}
+          </div>
+        </div>
+        {% else %}
+        <div class="muted">No channels picked. Edit the post to choose channels.</div>
+        {% endfor %}
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button class="btn danger-text" hx-post="/posts/{{ post.id }}/delete" hx-swap="none" hx-confirm="Delete this post from Beacon? Anything already published stays online.">{{ i.trash() }}<span>Delete</span></button>
+        <div style="flex:1"></div>
+        <button class="btn simple" hx-get="/posts/new?from={{ post.id }}" hx-target="#modal-root">{{ i.duplicate() }}<span>Duplicate</span></button>
+        {% if post.editable %}<button class="btn primary" hx-get="/posts/{{ post.id }}/edit" hx-target="#modal-root"><span>Edit</span></button>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>

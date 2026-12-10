@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% import "icons.html" as i %}
+{% block title %}MCP{% endblock %}
+{% block heading %}MCP{% endblock %}
+{% block body %}
+<section class="settings-wrap agent-wrap">
+  <div class="agent-hero">
+    <div class="agent-ico">{{ i.mcp() }}</div>
+    <div>
+      <h3>Let an AI agent post for you</h3>
+      <div class="muted">Connect Claude Code (or any MCP client) and it can upload videos, post now, schedule, check progress and read analytics: no clicking.
+        Anyone with a key can post to your channels, so keep keys secret and delete one if it leaks.</div>
+    </div>
+  </div>
+
+  <h3 class="agent-h">1. Create a key</h3>
+  <div class="scard">
+    <form class="srow" hx-post="/agent/keys" hx-target="#new-key" hx-swap="innerHTML" style="gap:12px">
+      <input class="input" name="name" placeholder="Key name, e.g. Claude Code on my PC" maxlength="60" style="max-width:360px">
+      <button class="btn primary sm" type="submit">Create key</button>
+    </form>
+    <div id="new-key"></div>
+    {% for k in keys %}
+    <div class="srow"><div><div>{{ k.name }} <span class="muted small"><code>{{ k.prefix }}…</code></span></div>
+      <div class="d">Created <span data-ts="{{ k.created_at }}"></span> · {% if k.last_used_at %}last used <span data-ts="{{ k.last_used_at }}"></span>{% else %}never used{% endif %}</div></div>
+      <button class="btn danger-text sm" hx-post="/agent/keys/{{ k.id }}/delete" hx-swap="none" hx-confirm="Delete the key “{{ k.name }}”? Agents using it stop working." data-confirm-yes="Yes, delete it!">Delete</button></div>
+    {% else %}
+    <div class="srow"><div class="d">No keys yet.</div></div>
+    {% endfor %}
+  </div>
+
+  <h3 class="agent-h">2. Connect your agent</h3>
+  <div class="scard agent-steps">
+    <div class="srow"><div style="width:100%"><div>MCP endpoint</div>
+      <code class="keybox" data-copy-src>{{ base_url }}/mcp</code>
+      <div class="d">Streamable HTTP. Send the key as <code>Authorization: Bearer &lt;key&gt;</code>. Click any box to copy it.</div></div></div>
+    <div class="srow"><div style="width:100%"><div>Claude Code</div>
+      <code class="keybox" data-copy-src>claude mcp add --transport http --scope user beacon {{ base_url }}/mcp --header "Authorization: Bearer YOUR_KEY"</code></div></div>
+    <div class="srow"><div style="width:100%"><div>Other MCP clients (JSON config)</div>
+      <code class="keybox" data-copy-src>{"mcpServers": {"beacon": {"type": "http", "url": "{{ base_url }}/mcp", "headers": {"Authorization": "Bearer YOUR_KEY"}}}}</code></div></div>
+    <div class="srow"><div style="width:100%"><div>Uploading local files (optional)</div>
+      <code class="keybox" data-copy-src>export BEACON_API_KEY=YOUR_KEY</code>
+      <div class="d">Put this in your shell profile so the agent can upload videos from your PC. Videos it imports from a link don't need it.</div></div></div>
+  </div>
+
+  <h3 class="agent-h">3. Give it the skill</h3>
+  <div class="scard">
+    <div class="srow"><div><div>Instructions for the agent</div>
+      <div class="d">How posts should be handled: your time zone, post now only when asked, drafts for content it wrote itself, TikTok inbox reminders, what to report back. For Claude Code, save it as <code>~/.claude/skills/beacon/SKILL.md</code>; for other agents, paste it into their instructions.</div></div>
+      <a class="btn outline sm" href="/agent/skill.md" download>Download SKILL.md</a></div>
+  </div>
+
+  <h3 class="agent-h">What the agent can do</h3>
+  <div class="agent-tools">
+    {% for t in tools %}
+    <div class="agent-tool"><div class="n"><code>{{ t.name }}</code>{% if t.write %}<span class="w">changes things</span>{% endif %}</div><div class="d">{{ t.description }}</div></div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

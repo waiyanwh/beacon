@@ -1,0 +1,469 @@
+//! End-to-end publisher tests against a local fake of YouTube, Facebook and TikTok.
+//! Each fake injects a failure mid-upload, so these prove resume works and the
+//! bytes that arrive are exactly the file.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+
+use crate::accounts::{self, Discovered};
+use crate::app::{now, AppState};
+
+#[derive(Default)]
+struct Mock {
+    base: String,
+    yt: Vec<u8>,
+    yt_failed: bool,
+    fb: Vec<u8>,
+    fb_failed: bool,
+    fb_published: Vec<String>,
+    fb_feed: Vec<String>,
+    fb_photos: Vec<(bool, usize)>,
+    fb_ai: Vec<String>,
+    fb_story: Vec<String>,
+    fb_story_bytes: usize,
+    tt: Vec<u8>,
+    tt_failed: bool,
+    tt_polls: u32,
+    tt_total: u64,
+    tt_chunk: u64,
+    tt_chunks: u64,
+    hits: HashMap<String, u32>,
+}
+type M = Arc<Mutex<Mock>>;
+
+fn bump(m: &M, k: &str) {
+    *m.lock().unwrap().hits.entry(k.into()).or_default() += 1;
+}
+
+fn parse_range(h: &HeaderMap) -> Option<(Option<(u64, u64)>, u64)> {
+    let v = h.get("content-range")?.to_str().ok()?.strip_prefix("bytes ")?.to_string();
+    let (r, total) = v.split_once('/')?;
+    let total = total.parse().ok()?;
+    if r == "*" {
+        return Some((None, total));
+    }
+    let (a, b) = r.split_once('-')?;
+    Some((Some((a.parse().ok()?, b.parse().ok()?)), total))
+}
+
+// ---------- YouTube ----------
+async fn yt_init(State(m): State<M>, h: HeaderMap) -> Response {
+    bump(&m, "yt_init");
+    assert!(h.get("x-upload-content-length").is_some());
+    let base = m.lock().unwrap().base.clone();
+    (StatusCode::OK, [("location", format!("{base}/yt-session/1"))], "").into_response()
+}
+fn yt_state(len: usize, total: u64) -> Response {
+    if len as u64 == total {
+        return (StatusCode::OK, Json(json!({"id": "yt-video-1"}))).into_response();
+    }
+    if len == 0 {
+        return StatusCode::PERMANENT_REDIRECT.into_response();
+    }
+    (StatusCode::PERMANENT_REDIRECT, [("range", format!("bytes=0-{}", len - 1))], "").into_response()
+}
+async fn yt_put(State(m): State<M>, h: HeaderMap, body: Bytes) -> Response {
+    let (range, total) = parse_range(&h).expect("content-range");
+    let mut s = m.lock().unwrap();
+    match range {
+        None => yt_state(s.yt.len(), total),
+        Some((a, b)) => {
+            if a > 0 && !s.yt_failed {
+                s.yt_failed = true;
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            assert_eq!(a as usize, s.yt.len(), "YouTube chunk must start at the committed offset");
+            assert_eq!(body.len() as u64, b - a + 1);
+            s.yt.extend_from_slice(&body);
+            if s.yt.len() as u64 == total {
+                return (StatusCode::CREATED, Json(json!({"id": "yt-video-1"}))).into_response();
+            }
+            yt_state(s.yt.len(), total)
+        }
+    }
+}
+async fn yt_status(axum::extract::RawQuery(q): axum::extract::RawQuery) -> Json<Value> {
+    if q.unwrap_or_default().contains("part=statistics") {
+        return Json(json!({"items": [{"id": "yt-video-1", "statistics": {"viewCount": "1234", "likeCount": "56", "commentCount": "7"}}]}));
+    }
+    Json(json!({"items": [{"status": {"privacyStatus": "private", "uploadStatus": "uploaded"}}]}))
+}
+async fn yt_channels() -> Json<Value> {
+    Json(json!({"items": [{"statistics": {"subscriberCount": "5000", "viewCount": "90000", "videoCount": "42"}}]}))
+}
+
+// ---------- Facebook ----------
+async fn fb_uploads(State(m): State<M>) -> Json<Value> {
+    bump(&m, "fb_start");
+    Json(json!({"id": "upload:sess1"}))
+}
+async fn fb_get(State(m): State<M>, Path(id): Path<String>) -> Json<Value> {
+    if id.starts_with("upload:") {
+        let n = m.lock().unwrap().fb.len();
+        return Json(json!({"id": id, "file_offset": n}));
+    }
+    if id == "page-1" {
+        return Json(json!({"id": id, "followers_count": 777}));
+    }
+    if id.starts_with("page-1_") {
+        return Json(json!({"id": id, "reactions": {"summary": {"total_count": 9}}, "comments": {"summary": {"total_count": 3}}, "shares": {"count": 2}}));
+    }
+    if id == "story-vid" {
+        return Json(json!({"id": id, "status": {"video_status": "upload_complete"}}));
+    }
+    Json(json!({"id": id, "permalink_url": format!("/page/videos/{id}"), "status": {"video_status": "ready"}}))
+}
+async fn fb_post(State(m): State<M>, Path(id): Path<String>, h: HeaderMap, body: Bytes) -> Response {
+    if !id.starts_with("upload:") {
+        // Edit of a published post: the AI label.
+        let b = String::from_utf8_lossy(&body).to_string();
+        assert!(b.contains("is_ai_generated=true"), "{b}");
+        m.lock().unwrap().fb_ai.push(id);
+        return Json(json!({"success": true})).into_response();
+    }
+    let off: usize = h.get("file_offset").unwrap().to_str().unwrap().parse().unwrap();
+    assert!(h.get("authorization").unwrap().to_str().unwrap().starts_with("OAuth "));
+    let mut s = m.lock().unwrap();
+    assert_eq!(off, s.fb.len(), "Facebook resume must continue at file_offset");
+    if !s.fb_failed {
+        // Keep half the bytes, then fail like a dropped connection.
+        s.fb_failed = true;
+        let half = body.len() / 2;
+        s.fb.extend_from_slice(&body[..half]);
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    s.fb.extend_from_slice(&body);
+    Json(json!({"h": "handle-123"})).into_response()
+}
+async fn fb_publish(State(m): State<M>, Path(page): Path<String>, body: String) -> Json<Value> {
+    assert_eq!(page, "page-1");
+    assert!(body.contains("fbuploader_video_file_chunk=handle-123"), "{body}");
+    m.lock().unwrap().fb_published.push(body);
+    Json(json!({"id": "fb-video-1"}))
+}
+
+async fn fb_feed(State(m): State<M>, body: String) -> Response {
+    let mut s = m.lock().unwrap();
+    if body.contains("text_format_preset_id=999") {
+        // A retired background: Facebook rejects the whole post.
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": {"code": 100, "message": "Invalid parameter text_format_preset_id"}}))).into_response();
+    }
+    s.fb_feed.push(body);
+    Json(json!({"id": format!("page-1_feed{}", s.fb_feed.len())})).into_response()
+}
+async fn fb_photos(State(m): State<M>, mut mp: axum::extract::Multipart) -> Json<Value> {
+    let (mut published, mut size) = (false, 0);
+    while let Some(f) = mp.next_field().await.unwrap() {
+        match f.name().unwrap_or("") {
+            "published" => published = f.text().await.unwrap() == "true",
+            "source" => size = f.bytes().await.unwrap().len(),
+            _ => {}
+        }
+    }
+    let mut s = m.lock().unwrap();
+    s.fb_photos.push((published, size));
+    Json(json!({"id": "photo-1", "post_id": "page-1_photo1"}))
+}
+async fn fb_photo_story(State(m): State<M>, body: String) -> Json<Value> {
+    assert!(body.contains("photo_id=photo-1"));
+    m.lock().unwrap().fb_story.push(body);
+    Json(json!({"success": true, "post_id": "story-photo-post"}))
+}
+async fn fb_video_story(State(m): State<M>, body: String) -> Json<Value> {
+    let base = m.lock().unwrap().base.clone();
+    if body.contains("upload_phase=start") {
+        return Json(json!({"video_id": "story-vid", "upload_url": format!("{base}/fb-rupload/story-vid")}));
+    }
+    assert!(body.contains("upload_phase=finish") && body.contains("video_id=story-vid"), "{body}");
+    m.lock().unwrap().fb_story.push(body);
+    Json(json!({"success": true, "post_id": "story-video-post"}))
+}
+async fn fb_rupload(State(m): State<M>, h: HeaderMap, body: Bytes) -> Json<Value> {
+    assert_eq!(h.get("offset").unwrap(), "0");
+    assert_eq!(h.get("file_size").unwrap().to_str().unwrap(), body.len().to_string());
+    m.lock().unwrap().fb_story_bytes = body.len();
+    Json(json!({"success": true}))
+}
+
+// ---------- TikTok ----------
+async fn tt_init(State(m): State<M>, Json(v): Json<Value>) -> Json<Value> {
+    bump(&m, "tt_init");
+    let si = &v["source_info"];
+    let (size, chunk, count) = (si["video_size"].as_u64().unwrap(), si["chunk_size"].as_u64().unwrap(), si["total_chunk_count"].as_u64().unwrap());
+    assert_eq!(si["source"], "FILE_UPLOAD");
+    assert_eq!(count, size / chunk, "total_chunk_count = floor(size/chunk)");
+    let mut s = m.lock().unwrap();
+    (s.tt_total, s.tt_chunk, s.tt_chunks) = (size, chunk, count);
+    Json(json!({"data": {"publish_id": "v_inbox_file~1", "upload_url": format!("{}/tt-up/1", s.base)}, "error": {"code": "ok"}}))
+}
+async fn tt_put(State(m): State<M>, h: HeaderMap, body: Bytes) -> Response {
+    let (range, total) = parse_range(&h).unwrap();
+    let (a, b) = range.unwrap();
+    let mut s = m.lock().unwrap();
+    assert_eq!(total, s.tt_total);
+    if a > 0 && !s.tt_failed {
+        s.tt_failed = true;
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    assert_eq!(a as usize, s.tt.len(), "TikTok chunks must arrive in order");
+    let len = b - a + 1;
+    assert_eq!(body.len() as u64, len);
+    let is_last = b + 1 == total;
+    if is_last {
+        assert!(len <= 128 * 1024 * 1024);
+    } else {
+        assert_eq!(len, s.tt_chunk);
+    }
+    s.tt.extend_from_slice(&body);
+    if is_last { StatusCode::CREATED } else { StatusCode::PARTIAL_CONTENT }.into_response()
+}
+async fn tt_status(State(m): State<M>) -> Json<Value> {
+    let mut s = m.lock().unwrap();
+    s.tt_polls += 1;
+    let st = if s.tt_polls < 2 { "PROCESSING_UPLOAD" } else { "SEND_TO_USER_INBOX" };
+    Json(json!({"data": {"status": st}, "error": {"code": "ok"}}))
+}
+
+async fn start_mock() -> M {
+    let m: M = Arc::new(Mutex::new(Mock::default()));
+    let app = Router::new()
+        .route("/upload/youtube/v3/videos", post(yt_init))
+        .route("/yt-session/1", put(yt_put))
+        .route("/youtube/v3/videos", get(yt_status))
+        .route("/youtube/v3/channels", get(yt_channels))
+        .route("/v27.0/app-1/uploads", post(fb_uploads))
+        .route("/v27.0/{id}", get(fb_get).post(fb_post))
+        .route("/v27.0/{page}/videos", post(fb_publish))
+        .route("/v27.0/{page}/feed", post(fb_feed))
+        .route("/v27.0/{page}/photos", post(fb_photos))
+        .route("/v27.0/{page}/photo_stories", post(fb_photo_story))
+        .route("/v27.0/{page}/video_stories", post(fb_video_story))
+        .route("/fb-rupload/{vid}", post(fb_rupload))
+        .route("/v2/post/publish/inbox/video/init/", post(tt_init))
+        .route("/tt-up/1", put(tt_put))
+        .route("/v2/post/publish/status/fetch/", post(tt_status))
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .with_state(m.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    m.lock().unwrap().base = base.clone();
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    unsafe {
+        std::env::set_var("BEACON_MOCK_BASE", &base);
+        for (k, v) in [
+            ("YOUTUBE_CLIENT_ID", "yt"), ("YOUTUBE_CLIENT_SECRET", "s"),
+            ("FACEBOOK_APP_ID", "app-1"), ("FACEBOOK_APP_SECRET", "s"),
+            ("TIKTOK_CLIENT_KEY", "tt"), ("TIKTOK_CLIENT_SECRET", "s"),
+        ] {
+            std::env::set_var(k, v);
+        }
+    }
+    m
+}
+
+async fn setup(dir: &std::path::Path, size: usize) -> (AppState, Vec<u8>, String) {
+    unsafe { std::env::set_var("BEACON_DATA", dir) };
+    let cfg = crate::config::Config::from_env();
+    for d in [cfg.data_dir.clone(), cfg.media_dir(), cfg.tmp_dir(), cfg.thumb_dir()] {
+        std::fs::create_dir_all(&d).unwrap();
+    }
+    let db = crate::db::Db::open(&cfg.data_dir.join("app.db")).unwrap();
+    let st = AppState::new(cfg, db).unwrap();
+    let data: Vec<u8> = (0..size).map(|i| (i * 31 % 251) as u8).collect();
+    let path = st.cfg.media_dir().join("v.mp4");
+    std::fs::write(&path, &data).unwrap();
+    std::fs::write(format!("{}.jpg", path.to_string_lossy()), vec![7u8; 300000]).unwrap();
+    let p = path.to_string_lossy().to_string();
+    let n = data.len() as i64;
+    st.db
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO media(id,filename,path,size,mime,kind,state,created_at,updated_at) VALUES('m1','v.mp4',?1,?2,'video/mp4','video','ready',0,0)",
+                rusqlite::params![p, n],
+            )?;
+            c.execute(
+                "INSERT INTO media(id,filename,path,size,mime,kind,state,created_at,updated_at) VALUES('i1','p.jpg',?1,300000,'image/jpeg','image','ready',0,0)",
+                [format!("{p}.jpg")],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    (st, data, "m1".into())
+}
+
+async fn add_target(st: &AppState, platform: &str, ext: &str, user: Option<&str>, media: &str) -> i64 {
+    add_target_with(st, platform, ext, user, Some(media), "Caption #tag", json!({"privacy": "public"})).await
+}
+
+async fn add_target_with(st: &AppState, platform: &str, ext: &str, user: Option<&str>, media: Option<&str>, caption: &str, settings: Value) -> i64 {
+    let acc = accounts::upsert(
+        st,
+        platform,
+        Discovered {
+            external_id: ext.into(),
+            name: format!("{platform} test"),
+            username: Some("tester".into()),
+            avatar_url: None,
+            access_token: "tok".into(),
+            refresh_token: Some("rt".into()),
+            user_token: user.map(String::from),
+            expires_at: Some(now() + 3600 * 24),
+            refresh_expires_at: None,
+            scopes: None,
+            meta: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    let media = media.map(String::from);
+    let caption = caption.to_string();
+    let settings = settings.to_string();
+    st.db
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO posts(media_id,title,caption,scheduled_at,created_at,updated_at) VALUES(?1,'Title',?2,0,0,0)",
+                rusqlite::params![media, caption],
+            )?;
+            let pid = c.last_insert_rowid();
+            c.execute(
+                "INSERT INTO post_targets(post_id,account_id,state,run_at,settings_json,created_at,updated_at) VALUES(?1,?2,'scheduled',0,?3,0,0)",
+                rusqlite::params![pid, acc, settings],
+            )?;
+            Ok(c.last_insert_rowid())
+        })
+        .await
+        .unwrap()
+}
+
+async fn drive(st: &AppState, target: i64) -> (String, Option<String>, Option<String>) {
+    for _ in 0..12 {
+        let state: String = st
+            .db
+            .call(move |c| Ok(c.query_row("SELECT state FROM post_targets WHERE id=?1", [target], |r| r.get(0))?))
+            .await
+            .unwrap();
+        if ["published", "inbox_sent", "failed", "unknown"].contains(&state.as_str()) {
+            break;
+        }
+        crate::worker::run_target(st, target, state == "processing").await.unwrap();
+    }
+    st.db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT state, external_id, last_error FROM post_targets WHERE id=?1",
+                [target],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?)
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn publishers_resume_and_deliver_exact_bytes() {
+    let m = start_mock().await;
+    let dir = std::env::temp_dir().join(format!("beacon-mock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // 70 MB: two+ YouTube chunks, four TikTok chunks (last one absorbs the remainder).
+    let (st, data, media) = setup(&dir, 70 * 1024 * 1024 + 12345).await;
+
+    // YouTube
+    let t = add_target(&st, "youtube", "UC-test", None, &media).await;
+    let (state, ext, warn) = drive(&st, t).await;
+    assert_eq!(state, "published", "youtube error: {warn:?}");
+    assert_eq!(ext.as_deref(), Some("yt-video-1"));
+    assert!(warn.unwrap_or_default().contains("instead of"), "private-lock warning expected");
+    assert!(m.lock().unwrap().yt_failed);
+    assert!(m.lock().unwrap().yt == data, "YouTube bytes differ");
+    assert_eq!(m.lock().unwrap().hits["yt_init"], 1, "no second upload session");
+
+    // Facebook
+    let t = add_target(&st, "facebook", "page-1", Some("user-tok"), &media).await;
+    let (state, ext, err) = drive(&st, t).await;
+    assert_eq!(state, "published", "facebook error: {err:?}");
+    assert_eq!(ext.as_deref(), Some("fb-video-1"));
+    assert!(m.lock().unwrap().fb == data, "Facebook bytes differ");
+    assert_eq!(m.lock().unwrap().fb_published.len(), 1, "published exactly once");
+    assert_eq!(m.lock().unwrap().hits["fb_start"], 1);
+
+    // TikTok inbox
+    let t = add_target(&st, "tiktok", "open-1", None, &media).await;
+    let (state, ext, err) = drive(&st, t).await;
+    assert_eq!(state, "inbox_sent", "tiktok error: {err:?}");
+    assert_eq!(ext.as_deref(), Some("v_inbox_file~1"));
+    assert!(m.lock().unwrap().tt == data, "TikTok bytes differ");
+    assert_eq!(m.lock().unwrap().hits["tt_init"], 1);
+    assert_eq!(m.lock().unwrap().tt_chunks, 4);
+
+    // Facebook text post with a retired background → falls back to plain text, link + AI label kept.
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), None, "Short text",
+        json!({"post_type": "post", "made_with_ai": true, "text_format_preset_id": "999"})).await;
+    let (state, ext, warn) = drive(&st, t).await;
+    assert_eq!(state, "published", "fb text: {warn:?}");
+    assert_eq!(ext.as_deref(), Some("page-1_feed1"));
+    assert!(warn.unwrap_or_default().contains("plain text"));
+    {
+        let s = m.lock().unwrap();
+        assert_eq!(s.fb_feed.len(), 1, "posted once");
+        assert!(s.fb_feed[0].contains("message=Short+text"), "{}", s.fb_feed[0]);
+        assert!(!s.fb_feed[0].contains("text_format_preset_id"));
+        assert!(s.fb_ai.contains(&"page-1_feed1".to_string()), "AI label on text post");
+    }
+
+    // Text post with a link card.
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), None, "Read this", json!({"post_type": "post", "url": "https://example.com/a"})).await;
+    let (state, _, err) = drive(&st, t).await;
+    assert_eq!(state, "published", "fb link: {err:?}");
+    assert!(m.lock().unwrap().fb_feed[1].contains("link=https%3A%2F%2Fexample.com%2Fa"), "{}", m.lock().unwrap().fb_feed[1]);
+
+    // Facebook photo post.
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("i1"), "A photo", json!({"post_type": "post"})).await;
+    let (state, ext, err) = drive(&st, t).await;
+    assert_eq!(state, "published", "fb photo: {err:?}");
+    assert_eq!(ext.as_deref(), Some("page-1_photo1"));
+    assert_eq!(m.lock().unwrap().fb_photos.last(), Some(&(true, 300000)));
+
+    // Facebook photo story (unpublished upload, then photo_stories).
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("i1"), "", json!({"post_type": "story", "made_with_ai": true})).await;
+    let (state, ext, err) = drive(&st, t).await;
+    assert_eq!(state, "published", "fb photo story: {err:?}");
+    assert_eq!(ext.as_deref(), Some("story-photo-post"));
+    assert_eq!(m.lock().unwrap().fb_photos.last(), Some(&(false, 300000)));
+    assert!(m.lock().unwrap().fb_story[0].contains("is_ai_generated=true"));
+
+    // Facebook video story (start → upload → wait → finish).
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("m1"), "", json!({"post_type": "story"})).await;
+    let (state, ext, err) = drive(&st, t).await;
+    assert_eq!(state, "published", "fb video story: {err:?}");
+    assert_eq!(ext.as_deref(), Some("story-video-post"));
+    assert_eq!(m.lock().unwrap().fb_story_bytes, data.len());
+    assert_eq!(m.lock().unwrap().fb_story.len(), 2);
+
+    // Analytics collector.
+    crate::analytics::refresh(&st, true).await;
+    let a = crate::analytics::summary(&st, None, 30).await.unwrap();
+    let yt = a["posts"].as_array().unwrap().iter().find(|p| p["platform"] == "youtube").unwrap().clone();
+    assert_eq!(yt["views"], 1234, "{a}");
+    assert_eq!(yt["likes"], 56);
+    let fbp = a["posts"].as_array().unwrap().iter().find(|p| p["platform"] == "facebook" && p["likes"] == 9).cloned();
+    assert!(fbp.is_some(), "facebook engagement: {a}");
+    let followers: Vec<i64> = a["channels"].as_array().unwrap().iter().filter_map(|c| c["followers"].as_i64()).collect();
+    assert!(followers.contains(&5000) && followers.contains(&777), "{followers:?}");
+
+    // YouTube refuses a text-only post cleanly.
+    let t = add_target_with(&st, "youtube", "UC-test", None, None, "x", json!({})).await;
+    let (state, _, err) = drive(&st, t).await;
+    assert_eq!(state, "failed");
+    assert!(err.unwrap_or_default().contains("needs a video"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "icons.html" as i %}
+{% import "macros.html" as m %}
+{% block title %}Analytics{% endblock %}
+{% block heading %}Analytics{% endblock %}
+{% block body %}
+<aside class="channels">
+  <div class="head"><h2>Channels</h2></div>
+  <div class="ch-list">
+    <a class="ch-row an-pick {% if not channel %}on{% endif %}" href="/analytics?days={{ days }}">
+      <div class="bar"></div><div class="ch-avatar"><span class="pic an-all">{{ i.globe() }}</span></div><div class="ch-name">All channels</div>
+    </a>
+    {% for a in accounts if not a.disabled %}
+    <a class="ch-row an-pick {% if channel == a.id %}on{% endif %}" href="/analytics?channel={{ a.id }}&days={{ days }}" title="{{ a.name }}">
+      <div class="bar"></div>
+      <div class="ch-avatar">{{ m.pic(a, 'pic') }}{% if a.platform == 'youtube' %}<img class="badge-yt" src="/assets/img/youtube.svg" alt="">{% else %}<img class="badge-img" src="/assets/img/{{ a.platform }}.png" alt="">{% endif %}</div>
+      <div class="ch-name">{{ a.name }}</div>
+    </a>
+    {% endfor %}
+  </div>
+</aside>
+<section class="main an-main">
+  <div class="an-bar">
+    <div class="seg">
+      {% for d in [7, 30, 90] %}<a class="{% if days == d %}on{% endif %}" href="/analytics?days={{ d }}{% if channel %}&channel={{ channel }}{% endif %}">{{ d }} Days</a>{% endfor %}
+    </div>
+    <div class="spacer"></div>
+    <span class="small muted">{% if data.refreshed_at %}Updated <span data-iso="{{ data.refreshed_at }}"></span>{% else %}Not collected yet{% endif %}</span>
+    <button class="btn outline sm" hx-post="/analytics/refresh" hx-swap="none">Refresh now</button>
+  </div>
+
+  {% for c in data.channels if c.last_error %}
+  <div class="note-box an-warn"><b>{{ c.channel }}</b>: couldn't read stats. {% if c.platform == 'tiktok' %}TikTok only shares numbers when the app has the <code>user.info.stats</code> / <code>video.list</code> permissions (pending your TikTok app review).{% else %}{{ c.last_error[:240] }}{% endif %}</div>
+  {% endfor %}
+
+  <div class="an-tiles">
+    {% set t = data.totals %}
+    {% for label, v in [('Posts published', t.posts), ('Views', t.views), ('Likes', t.likes), ('Comments', t.comments), ('Shares', t.shares)] %}
+    <div class="an-tile"><div class="l">{{ label }}</div><div class="v" data-num="{{ v }}">{{ v }}</div></div>
+    {% endfor %}
+    {% for c in data.channels if c.followers is not none %}
+    <div class="an-tile"><div class="l">{{ c.channel }} · {{ 'Subscribers' if c.platform == 'youtube' else 'Followers' }}</div>
+      <div class="v"><span data-num="{{ c.followers }}">{{ c.followers }}</span>{% if c.followers_change %}<span class="chg {{ 'up' if c.followers_change > 0 else 'down' }}">{{ '+' if c.followers_change > 0 }}{{ c.followers_change }}</span>{% endif %}</div>
+      <svg class="spark" data-spark='{{ c.history|map(attribute="followers")|list|tojson }}' viewBox="0 0 200 40" preserveAspectRatio="none"></svg>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="an-card">
+    <div class="an-h">Views per post</div>
+    {% if bars %}
+    <div class="an-bars">
+      {% for p in bars %}
+      <a class="b" href="{{ p.url or '#' }}" target="_blank" rel="noopener" title="{{ p.label }} — {{ p.channel }}: {{ p.views if p.views is not none else 'no data' }} views">
+        <span class="fill {{ p.platform }}" style="height:{{ ((p.views or 0) / max_views * 100)|round(1) }}%"></span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="muted" style="padding:40px 0;text-align:center">Nothing published in the last {{ days }} days yet.</div>
+    {% endif %}
+  </div>
+
+  <div class="an-card">
+    <div class="an-h">Posts</div>
+    <table class="an-table">
+      <thead><tr><th>Post</th><th>Channel</th><th>Published</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th><th></th></tr></thead>
+      <tbody>
+      {% for p in data.posts %}
+      <tr>
+        <td class="lbl" title="{{ p.label }}">{{ p.label or '(no text)' }}{% if p.note %}<div class="small muted" title="{{ p.note }}">no stats: {{ p.note[:80] }}</div>{% endif %}</td>
+        <td class="an-ch">{{ m.badge(p.platform, 'an-icon') }}{{ p.channel }}</td>
+        <td><span data-ts="{{ p.published_at }}"></span></td>
+        {% for k in ['views', 'likes', 'comments', 'shares'] %}<td class="n" data-num="{{ p[k] if p[k] is not none else '' }}">{{ p[k] if p[k] is not none else '—' }}</td>{% endfor %}
+        <td>{% if p.url %}<a class="btn outline sm" href="{{ p.url }}" target="_blank" rel="noopener">Open</a>{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="muted" style="text-align:center;padding:24px">No published posts in this range.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

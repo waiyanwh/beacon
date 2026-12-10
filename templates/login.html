@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Beacon</title>
+<link rel="icon" href="/assets/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/app.css?v={{ asset_version }}">
+</head>
+<body>
+<div class="login">
+  <form class="box" method="post" action="/login">
+    <div class="brand"><img class="logo" src="/assets/img/logo.png" alt=""> Beacon</div>
+    {% if needs_setup %}
+      <div class="note-box">No password yet. Set <code>BEACON_INITIAL_PASSWORD</code> in <code>.env</code> and restart, or on the server run:<br><code>docker compose exec -it beacon beacon set-password</code></div>
+    {% endif %}
+    {% if error %}<div class="err-box">{{ error }}</div>{% endif %}
+    <div class="field">
+      <label for="pw">Password</label>
+      <input class="input" id="pw" type="password" name="password" autocomplete="current-password" autofocus required>
+    </div>
+    <button class="btn primary" type="submit"><span>Sign in</span></button>
+  </form>
+</div>
+</body>
+</html>

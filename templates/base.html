@@ -1,0 +1,45 @@
+{% import "icons.html" as i %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Beacon{% endblock %} · Beacon</title>
+<link rel="icon" href="/assets/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/PlusJakartaSans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/app.css?v={{ asset_version }}">
+<script src="/assets/vendor/htmx.min.js"></script>
+<script src="/assets/vendor/tus.min.js"></script>
+<script src="/assets/app.js?v={{ asset_version }}" defer></script>
+</head>
+<body>
+<div class="shell" id="shell">
+  <div class="shell-row">
+    <nav class="rail">
+      <a href="/" class="logo" title="Beacon"><img src="/assets/img/logo.png" alt="Beacon"></a>
+      <div class="group grow">
+        <a class="nav-item {% if page == 'launches' %}active{% endif %}" href="/" title="Calendar">{{ i.calendar_nav() }}<span class="label">Calendar</span></a>
+        <a class="nav-item {% if page == 'media' %}active{% endif %}" href="/media" title="Media">{{ i.media() }}<span class="label">Media</span></a>
+        <a class="nav-item {% if page == 'analytics' %}active{% endif %}" href="/analytics" title="Analytics">{{ i.analytics() }}<span class="label">Analytics</span></a>
+        <a class="nav-item {% if page == 'agent' %}active{% endif %}" href="/agent" title="MCP: let an AI agent post for you">{{ i.mcp() }}<span class="label">MCP</span></a>
+      </div>
+      <div class="group">
+        <a class="nav-item {% if page == 'settings' %}active{% endif %}" href="/settings" title="Settings">{{ i.settings() }}<span class="label">Settings</span></a>
+        <button class="nav-item" hx-post="/logout" hx-confirm="Are you sure you want to logout?" data-confirm-yes="Yes logout" title="Log out">{{ i.logout() }}<span class="label">Logout</span></button>
+      </div>
+    </nav>
+    <div class="content">
+      <div class="topbar">
+        <h1>{% block heading %}{% endblock %}</h1>
+        <div class="right"><span class="small" data-clock></span></div>
+      </div>
+      <div class="row">{% block body %}{% endblock %}</div>
+    </div>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div id="modal2-root"></div>
+<div id="confirm-root"></div>
+<div id="toast-root" data-toast="{{ toast or '' }}" data-toast-kind="{{ toast_kind or 'ok' }}"></div>
+</body>
+</html>

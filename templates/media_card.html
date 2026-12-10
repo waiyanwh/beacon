@@ -1,0 +1,6 @@
+<div class="mthumb" data-card="{{ role }}" data-id="{{ m.id }}" data-kind="{{ m.kind }}" data-w="{{ m.width or '' }}" data-h="{{ m.height or '' }}" data-name="{{ m.filename }}">
+  {% if m.has_thumb %}<img src="/media/{{ m.id }}/thumb" alt="">{% else %}<div class="ph">{{ 'processing…' if m.kind == 'video' else m.filename }}</div>{% endif %}
+  <span class="tag">{{ ('Video' if m.kind == 'video' else 'Photo') if role == 'video' else 'Thumbnail' }}</span>
+  <button type="button" class="rm" data-remove="{{ role }}" title="Remove">×</button>
+  <div class="meta" title="{{ m.filename }}">{{ m.filename }} · {{ m.size|filesize }}{% if m.duration %} · {{ m.duration|duration }}{% endif %}</div>
+</div>

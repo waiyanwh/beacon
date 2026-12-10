@@ -1,0 +1,26 @@
+{% import "icons.html" as i %}
+<div class="overlay" data-modal data-picker style="z-index:400">
+  <div class="modal-pos" data-backdrop>
+    <div class="modal wide">
+      <div class="mtitle">Media Library</div>
+      <button class="mclose" type="button" data-close>{{ i.close() }}</button>
+      <div class="media-tools">
+        <input class="search" type="search" placeholder="Search by file name" data-media-search>
+      </div>
+      {% if items %}
+      <div class="mgrid">
+        {% for m in items if m.state == 'ready' %}
+        <div class="tile" data-tile data-pick="{{ m.id }}" data-kind="{{ m.kind }}" data-name="{{ m.filename|lower }}" title="{{ m.filename }}">
+          {% if m.has_thumb %}<img src="/media/{{ m.id }}/thumb" alt="" loading="lazy">{% else %}<div class="ph">{{ m.kind }}</div>{% endif %}
+          <span class="kind">{{ m.kind }}{% if m.width %} · {{ m.width }}×{{ m.height }}{% endif %}</span>
+          {% if m.duration %}<span class="dur">{{ m.duration|duration }}</span>{% endif %}
+          <div class="fn">{{ m.filename }} · {{ m.size|filesize }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="media-empty"><h3>You don't have any media yet</h3><div class="muted">Use the Upload button in the editor.</div></div>
+      {% endif %}
+    </div>
+  </div>
+</div>

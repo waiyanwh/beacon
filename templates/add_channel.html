@@ -1,0 +1,23 @@
+{% import "icons.html" as i %}
+<div class="overlay" data-modal>
+  <div class="modal-pos" data-backdrop>
+    <div class="modal">
+      <div class="mtitle">Add Channel</div>
+      <button class="mclose" type="button" data-close>{{ i.close() }}</button>
+      <div class="prov-grid">
+        {% for p in platforms %}
+          {% if p.configured %}
+          <a class="prov" href="/oauth/{{ p.id }}/start">
+          {% else %}
+          <div class="prov off" title="Add {{ p.id|upper }} keys to .env first">
+          {% endif %}
+            <img src="/assets/img/{{ p.id }}.{{ 'svg' if p.id == 'youtube' else 'png' }}" alt="">
+            <div>{{ p.name }}</div>
+            <div class="n">{{ p.note if p.configured else 'Not configured' }}</div>
+          {% if p.configured %}</a>{% else %}</div>{% endif %}
+        {% endfor %}
+      </div>
+      <div class="small muted">You'll sign in on the platform's own page and come back here. To add several YouTube channels, repeat this once per channel.</div>
+    </div>
+  </div>
+</div>

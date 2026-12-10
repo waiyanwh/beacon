@@ -1,0 +1,24 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Platform involved
+      multiple: true
+      options: [YouTube, Facebook Pages, TikTok, MCP / agents, Calendar / editor, Uploads, Other]
+  - type: textarea
+    attributes:
+      label: Logs
+      description: "Output of `docker compose logs --tail 200 beacon` around the time it happened. Remove anything private."
+      render: text
+  - type: input
+    attributes:
+      label: Beacon version
+      description: Shown in Settings and at the bottom of the channel list.

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block body %}
+<section class="settings-wrap">
+  <h3 style="font-size:20px;margin:0">General</h3>
+  <div class="scard">
+    <div class="srow"><div><div>Timezone</div><div class="d">Times are shown and entered in your browser's timezone.</div></div><div data-tzname class="muted"></div></div>
+    <div class="srow"><div><div>Free disk space</div><div class="d">Uploads need free space on the server. 2 GB is always kept spare.</div></div><div>{{ free|filesize }}</div></div>
+    <div class="srow"><div><div>Keep videos after posting</div><div class="d">Videos are deleted this many days after every post using them is finished (BEACON_RETENTION_DAYS, 0 = never).</div></div><div>{{ retention_days }} days</div></div>
+    <div class="srow"><div><div>Password</div><div class="d">Change it on the server: <code>docker compose exec -it beacon beacon set-password</code> (signs out everywhere).</div></div></div>
+  </div>
+  <h3 style="font-size:20px;margin:24px 0 0">Platforms</h3>
+  <div class="scard">
+    {% for p in platforms %}
+    <div class="srow"><div><div>{{ p.name }}</div><div class="d">Redirect URI to add in the developer console: <code>{{ base_url }}/oauth/{{ p.id }}/callback</code></div></div><div class="{{ '' if p.configured else 'muted' }}">{{ 'Configured' if p.configured else 'Missing keys' }}</div></div>
+    {% endfor %}
+  </div>
+  <div class="scard">
+    <div class="srow"><div><div>Privacy policy & terms</div><div class="d">Public pages for the platform app reviews.</div></div><div><a class="btn outline sm" href="/privacy" target="_blank">Privacy</a> <a class="btn outline sm" href="/terms" target="_blank">Terms</a></div></div>
+    <div class="srow"><div>Version</div><div class="muted">Beacon v{{ version }}</div></div>
+  </div>
+</section>
+{% endblock %}

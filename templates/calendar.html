@@ -1,0 +1,70 @@
+{% import "icons.html" as i %}
+{% from "chip.html" import chip %}
+<div class="filters" {% if posts|selectattr('status', 'equalto', 'running')|list %}hx-get="/?view={{ view }}&date={{ date }}" hx-trigger="every 5s" hx-target="#calendar" hx-swap="innerHTML"{% endif %}>
+  <div class="left">
+    {% if view != 'list' %}
+    <div class="datenav">
+      <a href="/?view={{ view }}&date={{ prev }}" hx-get="/?view={{ view }}&date={{ prev }}" hx-target="#calendar" hx-push-url="true">{{ i.chev_left() }}</a>
+      <span>{{ label }}</span>
+      <a href="/?view={{ view }}&date={{ next }}" hx-get="/?view={{ view }}&date={{ next }}" hx-target="#calendar" hx-push-url="true">{{ i.chev_right() }}</a>
+    </div>
+    <a class="btn-today" href="/?view={{ view }}&date={{ today }}" hx-get="/?view={{ view }}&date={{ today }}" hx-target="#calendar" hx-push-url="true">Today</a>
+    {% else %}
+    <span style="font-size:16px;font-weight:600">Upcoming & recent</span>
+    {% endif %}
+  </div>
+  <div class="seg">
+    {% for v, n in [('day','Day'),('week','Week'),('month','Month')] %}
+    <a class="{% if view == v %}active{% endif %}" href="/?view={{ v }}&date={{ date }}" hx-get="/?view={{ v }}&date={{ date }}" hx-target="#calendar" hx-push-url="true">{{ n }}</a>
+    {% endfor %}
+  </div>
+  <div class="seg">
+    <a class="icon {% if view != 'list' %}active{% endif %}" title="Calendar" href="/?view=week&date={{ date }}" hx-get="/?view=week&date={{ date }}" hx-target="#calendar" hx-push-url="true">{{ i.calendar() }}</a>
+    <a class="icon {% if view == 'list' %}active{% endif %}" title="List" href="/?view=list" hx-get="/?view=list" hx-target="#calendar" hx-push-url="true">{{ i.list() }}</a>
+  </div>
+</div>
+<div class="cal-wrap" data-new-url="{{ '/posts/new' if accounts else '/channels/add' }}">
+{% if view == 'week' or view == 'day' %}
+  <div class="week" style="--days:{{ cols|length }}">
+    <div></div>
+    {% for c in cols %}
+    <div class="hcell {% if c.is_today %}today{% endif %}"><div class="dn">{{ c.dow_long }}</div><div class="dd">{{ c.nice }}</div></div>
+    {% endfor %}
+    {% for h in range(24) %}
+      {% set hl = ((h % 12) or 12) ~ (' AM' if h < 12 else ' PM') %}
+      <div class="hour">{% if has_today and h == now_hour %}<span class="nowbadge">{{ now_label }}</span>{% else %}{{ hl }}{% endif %}</div>
+      {% for c in cols %}
+        {% set past = c.is_past or (c.is_today and h < now_hour) %}
+        <div class="slot {% if past %}past{% endif %}" data-slot="{{ c.start_ts + h * 3600 }}">
+          {% if has_today and h == now_hour %}<div class="nowline {% if c.is_today %}today{% endif %}" style="top:{{ now_pct }}%"></div>{% endif %}
+          {% if c.hours[h] %}{% set n = c.hours[h]|length %}<div class="posts {% if n > 3 %}collapsed{% endif %}">{% for p in c.hours[h] %}{{ chip(p, now_ts) }}{% endfor %}</div>{% if n > 3 %}<button type="button" class="showmore" data-showmore="{{ n - 3 }}">+ Show more ({{ n - 3 }})</button>{% endif %}{% endif %}
+          <div class="add"><button type="button" hx-get="{{ '/posts/new?at=' ~ (c.start_ts + h * 3600) if accounts else '/channels/add' }}" hx-target="#modal-root" title="Create a post at {{ hl }}"><span class="plus">+</span></button></div>
+        </div>
+      {% endfor %}
+    {% endfor %}
+  </div>
+{% elif view == 'month' %}
+  <div class="month">
+    {% for d in ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] %}<div class="hcell"><div class="dn">{{ d }}</div></div>{% endfor %}
+    {% for c in cols %}
+    <div class="slot {% if c.is_past %}past{% endif %} {% if c.is_today %}today{% endif %} {% if not c.in_month %}other{% endif %}" data-slot="{{ c.start_ts + 12 * 3600 }}" data-day="{{ c.start_ts }}">
+      <div class="daynum"><span>{{ c.day }}</span></div>
+      {% if c.posts %}{% set n = c.posts|length %}<div class="posts {% if n > 3 %}collapsed{% endif %}">{% for p in c.posts %}{{ chip(p, now_ts, true) }}{% endfor %}</div>{% if n > 3 %}<button type="button" class="showmore" data-showmore="{{ n - 3 }}">+ Show more ({{ n - 3 }})</button>{% endif %}{% endif %}
+      <div class="add"><button type="button" hx-get="{{ '/posts/new?date=' ~ c.date if accounts else '/channels/add' }}" hx-target="#modal-root"><span class="plus">+</span></button></div>
+    </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="list">
+    {% set ns = namespace(last='') %}
+    {% for p in posts if p.scheduled_at %}
+      {% if p.local_date != ns.last %}<div class="gh">{{ p.local_date }}</div>{% set ns.last = p.local_date %}{% endif %}
+      {{ chip(p, now_ts, true) }}
+    {% else %}
+      <div class="empty-msg">No upcoming posts scheduled</div>
+    {% endfor %}
+    {% set drafts = posts|rejectattr('scheduled_at')|list %}
+    {% if drafts %}<div class="gh">Drafts</div>{% for p in drafts %}{{ chip(p, now_ts, true) }}{% endfor %}{% endif %}
+  </div>
+{% endif %}
+</div>

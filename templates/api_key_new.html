@@ -1,0 +1,9 @@
+<div class="note-box" style="margin:8px 20px 16px;display:flex;flex-direction:column;gap:10px">
+  <div><b>Key “{{ name }}” created.</b> Copy it now: it won't be shown again.</div>
+  <code class="keybox" data-copy-src>{{ key }}</code>
+  <div class="small">Claude Code: add Beacon as an MCP server</div>
+  <code class="keybox" data-copy-src>claude mcp add --transport http --scope user beacon {{ base_url }}/mcp --header "Authorization: Bearer {{ key }}"</code>
+  <div class="small">Other agents (JSON config)</div>
+  <code class="keybox" data-copy-src>{"mcpServers": {"beacon": {"type": "http", "url": "{{ base_url }}/mcp", "headers": {"Authorization": "Bearer {{ key }}"}}}}</code>
+  <div class="small">Direct upload from a script: <code>curl -X PUT -H "Authorization: Bearer {{ key }}" -T video.mp4 "{{ base_url }}/api/v1/media?filename=video.mp4"</code></div>
+</div>

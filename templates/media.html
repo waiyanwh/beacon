@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "icons.html" as i %}
+{% block title %}Media{% endblock %}
+{% block heading %}Media{% endblock %}
+{% block body %}
+<section class="media-page dropzone" data-drop data-media-page>
+  <div class="media-tools">
+    <input class="search" type="search" placeholder="Search by file name" data-media-search>
+    <span class="disk">{{ used|filesize }} used · {{ free|filesize }} free</span>
+    <label class="btn {{ 'primary' if not items else 'simple' }}">{{ i.plus() }}<span>Upload</span><input type="file" multiple accept="video/*,image/*,.mp4,.mov,.webm,.mkv" hidden data-file="any"></label>
+  </div>
+  <div class="up-row" data-uploads hidden style="border-radius:8px"></div>
+  <div id="media-grid" hx-get="/media" hx-trigger="media-changed from:body" hx-target="#media-grid" hx-swap="innerHTML">
+    {% include "media_grid.html" %}
+  </div>
+</section>
+{% endblock %}

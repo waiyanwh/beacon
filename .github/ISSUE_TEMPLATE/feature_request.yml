@@ -1,0 +1,10 @@
+name: Feature request
+description: Suggest an idea
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like Beacon to do?
+      description: The problem you're trying to solve, and how you imagine it working.
+    validations:
+      required: true

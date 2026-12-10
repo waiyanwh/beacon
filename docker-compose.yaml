@@ -1,0 +1,14 @@
+services:
+  beacon:
+    image: ghcr.io/waiyanwh/beacon:latest
+    # To build from source instead of pulling: comment out "image" above and uncomment "build".
+    # build: .
+    container_name: beacon
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: .env
+    ports:
+      # Only reachable from this machine; put a reverse proxy (Caddy, nginx, Cloudflare Tunnel) in front.
+      - "127.0.0.1:4010:4010"
+    volumes:
+      - ./data:/data
