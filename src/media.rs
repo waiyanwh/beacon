@@ -177,16 +177,34 @@ async fn ffprobe(path: &FsPath) -> Option<Probe> {
     Some(p)
 }
 
-async fn make_thumb(src: &FsPath, dest: &FsPath, at: f64) -> bool {
-    tokio::process::Command::new("ffmpeg")
-        .args(["-v", "error", "-y", "-ss", &format!("{at:.2}"), "-i"])
+/// Writes a small JPEG preview. `at` is the seek point for videos; pass None for
+/// still images, where any seek makes ffmpeg skip the only frame and write nothing.
+async fn make_thumb(src: &FsPath, dest: &FsPath, at: Option<f64>) -> bool {
+    // Write beside the target and rename, so a reader never sees half a file.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dest.with_extension(format!("{n}.part.jpg"));
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    cmd.args(["-v", "error", "-y"]);
+    if let Some(at) = at {
+        cmd.args(["-ss", &format!("{at:.2}")]);
+    }
+    let ok = cmd
+        .arg("-i")
         .arg(src)
-        .args(["-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "4"])
-        .arg(dest)
+        .args(["-frames:v", "1", "-update", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "4"])
+        .arg(&tmp)
         .status()
         .await
         .map(|s| s.success())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    // ffmpeg can exit 0 without writing a frame, so trust the file, not the exit code.
+    let written = ok && tokio::fs::metadata(&tmp).await.map(|m| m.len() > 0).unwrap_or(false);
+    if written && tokio::fs::rename(&tmp, dest).await.is_ok() {
+        return true;
+    }
+    let _ = tokio::fs::remove_file(&tmp).await;
+    false
 }
 
 async fn sha256_file(path: PathBuf) -> anyhow::Result<String> {
@@ -211,7 +229,7 @@ async fn sha256_file(path: PathBuf) -> anyhow::Result<String> {
 async fn enrich(st: &AppState, id: &str, path: &FsPath, kind: &str) -> anyhow::Result<()> {
     let probe = ffprobe(path).await.unwrap_or_default();
     let thumb = st.cfg.thumb_dir().join(format!("{id}.jpg"));
-    let at = if kind == "video" { probe.duration.map(|d| (d / 3.0).min(2.0)).unwrap_or(0.0) } else { 0.0 };
+    let at = (kind == "video").then(|| probe.duration.map(|d| (d / 3.0).min(2.0)).unwrap_or(0.0));
     let thumb_ok = make_thumb(path, &thumb, at).await;
     let (id2, t) = (id.to_string(), now());
     let thumb_s = thumb_ok.then(|| thumb.to_string_lossy().to_string());
@@ -277,20 +295,27 @@ pub async fn card(
 }
 
 pub async fn thumb(State(st): State<AppState>, Path(id): Path<String>, req: Request) -> AppResult<Response> {
-    let path: Option<String> = {
-        let id = id.clone();
-        st.db
-            .call(move |c| {
-                Ok(c.query_row("SELECT thumb_path FROM media WHERE id=?1", [id], |r| r.get(0))
-                    .optional()?
-                    .flatten())
-            })
-            .await?
+    let Some(m) = get(&st, &id).await? else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
     };
-    match path {
-        Some(p) => Ok(tower_http::services::ServeFile::new(p).oneshot(req).await?.into_response()),
-        None => Ok(StatusCode::NOT_FOUND.into_response()),
+    let path = st.cfg.thumb_dir().join(format!("{}.jpg", m.id));
+    let exists = tokio::fs::metadata(&path).await.map(|f| f.len() > 0).unwrap_or(false);
+    // Rebuild a preview that is missing (older versions could record one that was never written).
+    if !exists && m.has_thumb && m.state == "ready" {
+        let at = (m.kind == "video").then(|| m.duration.map(|d| (d / 3.0).min(2.0)).unwrap_or(0.0));
+        if !make_thumb(FsPath::new(&m.path), &path, at).await && m.kind == "image" {
+            // Last resort for a photo: show the photo itself.
+            return file(State(st), Path(id), req).await;
+        }
     }
+    let mut res = tower_http::services::ServeFile::new(&path).oneshot(req).await?.into_response();
+    if res.status().is_success() {
+        res.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, max-age=300"),
+        );
+    }
+    Ok(res)
 }
 
 /// Streams the original file with Range support (for previews in the browser).

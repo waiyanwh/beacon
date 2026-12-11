@@ -9,10 +9,11 @@
 <link rel="preload" href="/assets/fonts/PlusJakartaSans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/app.css?v={{ asset_version }}">
 <script src="/assets/vendor/htmx.min.js"></script>
+<script src="/assets/vendor/idiomorph-ext.min.js"></script>
 <script src="/assets/vendor/tus.min.js"></script>
 <script src="/assets/app.js?v={{ asset_version }}" defer></script>
 </head>
-<body>
+<body hx-ext="morph">
 <div class="shell" id="shell">
   <div class="shell-row">
     <nav class="rail">

@@ -1,6 +1,7 @@
 {% import "icons.html" as i %}
 {% from "chip.html" import chip %}
-<div class="filters" {% if posts|selectattr('status', 'equalto', 'running')|list %}hx-get="/?view={{ view }}&date={{ date }}" hx-trigger="every 5s" hx-target="#calendar" hx-swap="innerHTML"{% endif %}>
+<div class="filters" hx-get="/?view={{ view }}&date={{ date }}" hx-trigger="every 5s" data-poll="#calendar" hx-target="#calendar" hx-swap="morph:innerHTML">
+  {% if posts|selectattr('status', 'equalto', 'running')|list %}<i class="live-flag" hidden></i>{% endif %}
   <div class="left">
     {% if view != 'list' %}
     <div class="datenav">

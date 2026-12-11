@@ -1,6 +1,7 @@
 {% import "icons.html" as i %}
 {% import "macros.html" as m %}
-<div class="overlay" data-modal id="post-show" {% if live %}hx-get="/posts/{{ post.id }}" hx-trigger="every 3s" hx-swap="outerHTML" hx-target="this"{% endif %}>
+<div class="overlay" data-modal id="post-show" hx-get="/posts/{{ post.id }}" hx-trigger="every 3s" data-poll="#post-show" hx-swap="morph:outerHTML" hx-target="this">
+  {% if live %}<i class="live-flag" hidden></i>{% endif %}
   <div class="modal-pos" data-backdrop>
     <div class="modal" style="width:760px">
       <div class="mtitle">{{ post.title or (post.media.filename if post.media else 'Post') }}</div>

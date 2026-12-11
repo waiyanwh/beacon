@@ -254,9 +254,39 @@
     if (top) closeModal(top);
   });
 
+  // ---------- in-place refresh (idiomorph) ----------
+  // Live views (calendar, post details) re-fetch every few seconds while a post uploads.
+  // Morphing patches only what changed, so modals don't replay their fade-in, images
+  // don't reload and the week view keeps its scroll position.
+  if (window.Idiomorph) {
+    Idiomorph.defaults.ignoreActiveValue = true;
+    const keepAttrs = new Set(["data-init", "data-scrolled"]);
+    const clientText = ["data-iso", "data-ts", "data-ts-rel", "data-num", "data-spark", "data-clock", "data-tzname"];
+    const cb = Idiomorph.defaults.callbacks;
+    // Flags our own scripts set on elements are not in the server's HTML: keep them.
+    cb.beforeAttributeUpdated = (name, node, type) => !(type === "remove" && keepAttrs.has(name));
+    // Text the browser formats (relative times, numbers, sparklines): leave it alone
+    // unless the underlying value changed, so it never blanks out between polls.
+    cb.beforeNodeMorphed = (oldNode, newNode) => {
+      if (oldNode.nodeType !== 1 || newNode.nodeType !== 1) return true;
+      for (const a of clientText) {
+        if (oldNode.hasAttribute(a)) return oldNode.getAttribute(a) !== newNode.getAttribute(a);
+      }
+      return true;
+    };
+  }
+
+  // Pollers stay wired up (changing hx-trigger would re-initialise them); a poll only
+  // goes out while its view holds a .live-flag, i.e. something is still uploading.
+  // (htmx's own [filter] syntax needs eval, which our CSP rightly forbids.)
+  document.body.addEventListener("htmx:confirm", (e) => {
+    const scope = e.detail.elt?.dataset?.poll;
+    if (scope && !document.querySelector(`${scope} .live-flag`)) e.preventDefault();
+  });
+
   // ---------- htmx events ----------
   function refreshCalendar() {
-    if ($("#calendar")) htmx.ajax("GET", location.pathname + location.search, { target: "#calendar", swap: "innerHTML" });
+    if ($("#calendar")) htmx.ajax("GET", location.pathname + location.search, { target: "#calendar", swap: "morph:innerHTML" });
   }
   document.body.addEventListener("toast", (e) => toast(e.detail.msg, e.detail.kind));
   document.body.addEventListener("post-saved", (e) => {
