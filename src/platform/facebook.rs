@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::AsyncSeekExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use super::{body_snippet, Job, Outcome, PublishError};
 use crate::accounts::{self, Discovered};
@@ -185,6 +185,18 @@ struct Session {
     story_uploaded: bool,
     #[serde(default)]
     ai_marked: bool,
+    /// The Page's chunked upload (start → transfer → finish), used when Facebook refuses the
+    /// Resumable Upload API handle.
+    #[serde(default)]
+    chunked: bool,
+    #[serde(default)]
+    chunk_session: Option<String>,
+    #[serde(default)]
+    chunk_video: Option<String>,
+    #[serde(default)]
+    chunk_start: u64,
+    #[serde(default)]
+    chunk_end: u64,
 }
 
 /// Postiz-compatible Facebook settings.
@@ -390,6 +402,9 @@ async fn publish_video(st: &AppState, job: &Job, o: &Opts) -> Result<Outcome, Pu
     if let Some(vid) = &s.video_id {
         return Ok(Outcome::Processing { external_id: vid.clone(), url: None });
     }
+    if s.chunked {
+        return publish_chunked(st, job, o, s).await;
+    }
     if let Some(started) = s.publish_started_at {
         if let Some(vid) = find_published(st, job, started).await? {
             s.video_id = Some(vid.clone());
@@ -476,6 +491,18 @@ async fn publish_video(st: &AppState, job: &Job, o: &Opts) -> Result<Outcome, Pu
         // A clean API error means nothing was created; allow a fresh publish later.
         s.publish_started_at = None;
         save_session(st, job.target_id, &s).await?;
+        // 6000/1363019 "problem with uploading your video": Facebook refuses the upload handle,
+        // and does so again on every retry. Its own chunked Page upload still works.
+        if let Some((code, sub, msg)) = fb_error(&v) {
+            if code == 6000 || sub == 1363019 {
+                tracing::warn!("facebook refused the upload handle ({code}/{sub}: {msg}); switching to chunked upload");
+                s.chunked = true;
+                s.handle = None;
+                s.upload_id = None;
+                save_session(st, job.target_id, &s).await?;
+                return publish_chunked(st, job, o, s).await;
+            }
+        }
         let e = classify(status, &v, "publish");
         if let PublishError::Fail(m) = &e {
             if m.contains("handle") || m.contains("fbuploader") {
@@ -489,6 +516,136 @@ async fn publish_video(st: &AppState, job: &Job, o: &Opts) -> Result<Outcome, Pu
         return Err(e);
     }
     let vid = v["id"].as_str().map(String::from).ok_or_else(|| PublishError::Unknown(format!("Facebook answered without a video id: {v}")))?;
+    s.video_id = Some(vid.clone());
+    save_session(st, job.target_id, &s).await?;
+    Ok(Outcome::Processing { external_id: vid, url: None })
+}
+
+/// Facebook sends offsets as strings or numbers.
+fn num(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
+}
+
+/// The Page's chunked video upload, all with the Page token:
+/// https://developers.facebook.com/docs/video-api/guides/publishing (upload_phase start/transfer/finish).
+/// The video id is fixed at start, so finishing twice can never post a second video.
+async fn publish_chunked(st: &AppState, job: &Job, o: &Opts, mut s: Session) -> Result<Outcome, PublishError> {
+    let page_token = accounts::access_token(st, &job.account).await?;
+    let url = format!("{}/{}/videos", graph_video(), job.account.external_id);
+
+    // finish was sent before but its answer was lost
+    let refinish = s.publish_started_at.is_some() && s.chunk_session.is_some();
+
+    if s.chunk_session.is_none() {
+        let v = post_form(
+            st,
+            url.clone(),
+            vec![("access_token", page_token.clone()), ("upload_phase", "start".into()), ("file_size", job.media_size.to_string())],
+            "upload start",
+        )
+        .await?;
+        let (Some(sess), Some(vid)) = (v["upload_session_id"].as_str(), v["video_id"].as_str()) else {
+            return Err(PublishError::retry(format!("Facebook upload start returned no session: {}", body_snippet(&v.to_string()))));
+        };
+        s.chunk_session = Some(sess.into());
+        s.chunk_video = Some(vid.into());
+        s.chunk_start = num(&v["start_offset"]).unwrap_or(0);
+        s.chunk_end = num(&v["end_offset"]).unwrap_or(job.media_size);
+        save_session(st, job.target_id, &s).await?;
+    }
+    let sess = s.chunk_session.clone().unwrap_or_default();
+    let vid = s.chunk_video.clone().unwrap_or_default();
+
+    // Transfer: Facebook names each next chunk; start == end means it has every byte.
+    let mut tries = 0u64;
+    while s.chunk_start < s.chunk_end && !refinish {
+        let (a, b) = (s.chunk_start, s.chunk_end.min(job.media_size));
+        let mut buf = vec![0u8; (b - a) as usize];
+        let mut f = tokio::fs::File::open(&job.media_path).await?;
+        f.seek(std::io::SeekFrom::Start(a)).await?;
+        f.read_exact(&mut buf).await?;
+        let form = reqwest::multipart::Form::new()
+            .text("access_token", page_token.clone())
+            .text("upload_phase", "transfer")
+            .text("upload_session_id", sess.clone())
+            .text("start_offset", a.to_string())
+            .part("video_file_chunk", reqwest::multipart::Part::bytes(buf).file_name("chunk").mime_str("application/octet-stream").unwrap());
+        let res = st.http.post(&url).multipart(form).timeout(Duration::from_secs(1800)).send().await;
+        let err = match res {
+            Err(e) => PublishError::retry(format!("Network error uploading to Facebook: {e}")),
+            Ok(res) => {
+                let status = res.status();
+                let v: Value = res.json().await.unwrap_or(Value::Null);
+                if status.is_success() && v.get("error").is_none() {
+                    s.chunk_start = num(&v["start_offset"]).unwrap_or(b);
+                    s.chunk_end = num(&v["end_offset"]).unwrap_or(b);
+                    save_session(st, job.target_id, &s).await?;
+                    save_progress(st, job.target_id, s.chunk_start).await;
+                    tries = 0;
+                    continue;
+                }
+                let sub = fb_error(&v).map(|e| e.1).unwrap_or(0);
+                if sub == 1363037 {
+                    // Facebook wants a different chunk: it says which.
+                    let d = &v["error"]["error_data"];
+                    let d = d.as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or_else(|| d.clone());
+                    if let (Some(x), Some(y)) = (num(&d["start_offset"]), num(&d["end_offset"])) {
+                        s.chunk_start = x;
+                        s.chunk_end = y;
+                        save_session(st, job.target_id, &s).await?;
+                        continue;
+                    }
+                }
+                if sub == 1363041 {
+                    // Upload session expired: begin a new one next run.
+                    s.chunk_session = None;
+                    s.chunk_video = None;
+                    save_session(st, job.target_id, &s).await?;
+                    return Err(PublishError::retry(format!("Facebook upload session expired ({})", body_snippet(&v.to_string()))));
+                }
+                let e = classify(status, &v, "upload");
+                if sub == 1363019 {
+                    PublishError::retry(e.message())
+                } else {
+                    e
+                }
+            }
+        };
+        match err {
+            PublishError::Retry { msg, after: None } if tries < 6 => {
+                tries += 1;
+                tracing::warn!("facebook chunked upload: {msg} (retry {tries})");
+                tokio::time::sleep(Duration::from_secs(5 * tries)).await;
+            }
+            e => return Err(e),
+        }
+    }
+
+    // Finish = publish.
+    s.publish_started_at = Some(now());
+    save_session(st, job.target_id, &s).await?;
+    let title: String = o.title.clone().unwrap_or_else(|| job.title.clone()).chars().take(255).collect();
+    let mut form = vec![
+        ("access_token", page_token.clone()),
+        ("upload_phase", "finish".to_string()),
+        ("upload_session_id", sess),
+        ("description", job.caption.clone()),
+        ("published", "true".to_string()),
+    ];
+    if !title.trim().is_empty() {
+        form.push(("title", title));
+    }
+    match post_form(st, url, form, "publish").await {
+        Ok(_) => {}
+        // A finish we never heard back from: this video id is the only one it could have made.
+        Err(_) if refinish => {}
+        Err(e @ PublishError::Retry { .. }) => return Err(e),
+        Err(e) => {
+            s.publish_started_at = None;
+            save_session(st, job.target_id, &s).await?;
+            return Err(e);
+        }
+    }
     s.video_id = Some(vid.clone());
     save_session(st, job.target_id, &s).await?;
     Ok(Outcome::Processing { external_id: vid, url: None })

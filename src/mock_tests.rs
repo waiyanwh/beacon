@@ -24,6 +24,11 @@ struct Mock {
     fb: Vec<u8>,
     fb_failed: bool,
     fb_published: Vec<String>,
+    fb_handle_broken: bool,
+    fb_chunked: Vec<u8>,
+    fb_chunk_total: u64,
+    fb_chunk_failed: bool,
+    fb_finished: Vec<String>,
     fb_feed: Vec<String>,
     fb_photos: Vec<(bool, usize)>,
     fb_ai: Vec<String>,
@@ -143,11 +148,55 @@ async fn fb_post(State(m): State<M>, Path(id): Path<String>, h: HeaderMap, body:
     s.fb.extend_from_slice(&body);
     Json(json!({"h": "handle-123"})).into_response()
 }
-async fn fb_publish(State(m): State<M>, Path(page): Path<String>, body: String) -> Json<Value> {
+const FB_CHUNK: u64 = 16 * 1024 * 1024;
+async fn fb_publish(State(m): State<M>, Path(page): Path<String>, req: axum::extract::Request) -> Response {
+    use axum::extract::FromRequest;
     assert_eq!(page, "page-1");
+    let multipart = req.headers().get("content-type").is_some_and(|v| v.to_str().unwrap().starts_with("multipart/form-data"));
+    if multipart {
+        // Chunked upload: transfer phase.
+        let mut mp = axum::extract::Multipart::from_request(req, &()).await.unwrap();
+        let (mut off, mut chunk, mut phase, mut sess) = (0u64, Bytes::new(), String::new(), String::new());
+        while let Some(f) = mp.next_field().await.unwrap() {
+            match f.name().unwrap_or("") {
+                "start_offset" => off = f.text().await.unwrap().parse().unwrap(),
+                "upload_phase" => phase = f.text().await.unwrap(),
+                "upload_session_id" => sess = f.text().await.unwrap(),
+                "video_file_chunk" => chunk = f.bytes().await.unwrap(),
+                _ => {}
+            }
+        }
+        assert_eq!((phase.as_str(), sess.as_str()), ("transfer", "chunk-sess"));
+        let mut s = m.lock().unwrap();
+        assert_eq!(off as usize, s.fb_chunked.len(), "chunk must start where Facebook said");
+        if off > 0 && !s.fb_chunk_failed {
+            s.fb_chunk_failed = true;
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+        s.fb_chunked.extend_from_slice(&chunk);
+        let n = s.fb_chunked.len() as u64;
+        return Json(json!({"start_offset": n.to_string(), "end_offset": (n + FB_CHUNK).min(s.fb_chunk_total).to_string()})).into_response();
+    }
+    let body = String::from_utf8(axum::body::to_bytes(req.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+    let mut s = m.lock().unwrap();
+    if body.contains("upload_phase=start") {
+        let total: u64 = body.split('&').find_map(|kv| kv.strip_prefix("file_size=")).unwrap().parse().unwrap();
+        s.fb_chunk_total = total;
+        return Json(json!({"upload_session_id": "chunk-sess", "video_id": "fb-video-2", "start_offset": "0", "end_offset": FB_CHUNK.min(total).to_string()})).into_response();
+    }
+    if body.contains("upload_phase=finish") {
+        assert!(body.contains("upload_session_id=chunk-sess"), "{body}");
+        assert_eq!(s.fb_chunked.len() as u64, s.fb_chunk_total, "finish only after every byte");
+        s.fb_finished.push(body);
+        return Json(json!({"success": true})).into_response();
+    }
     assert!(body.contains("fbuploader_video_file_chunk=handle-123"), "{body}");
-    m.lock().unwrap().fb_published.push(body);
-    Json(json!({"id": "fb-video-1"}))
+    if s.fb_handle_broken {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": {"code": 6000, "error_subcode": 1363019, "is_transient": false,
+            "message": "There was a problem with uploading your video. Please wait a few minutes and try again."}}))).into_response();
+    }
+    s.fb_published.push(body);
+    Json(json!({"id": "fb-video-1"})).into_response()
 }
 
 async fn fb_feed(State(m): State<M>, body: String) -> Response {
@@ -394,6 +443,25 @@ async fn publishers_resume_and_deliver_exact_bytes() {
     assert!(m.lock().unwrap().fb == data, "Facebook bytes differ");
     assert_eq!(m.lock().unwrap().fb_published.len(), 1, "published exactly once");
     assert_eq!(m.lock().unwrap().hits["fb_start"], 1);
+
+    // Facebook refuses the upload handle (6000/1363019) → chunked Page upload, resumed after a dropped chunk.
+    {
+        let mut s = m.lock().unwrap();
+        s.fb_handle_broken = true;
+        s.fb.clear();
+    }
+    let t = add_target(&st, "facebook", "page-1", Some("user-tok"), &media).await;
+    let (state, ext, err) = drive(&st, t).await;
+    assert_eq!(state, "published", "facebook chunked error: {err:?}");
+    assert_eq!(ext.as_deref(), Some("fb-video-2"));
+    {
+        let s = m.lock().unwrap();
+        assert!(s.fb_chunk_failed, "a chunk failure was injected");
+        assert!(s.fb_chunked == data, "Facebook chunked bytes differ");
+        assert_eq!(s.fb_finished.len(), 1, "finished exactly once");
+        assert!(s.fb_finished[0].contains("description=Caption+%23tag") && s.fb_finished[0].contains("published=true"), "{}", s.fb_finished[0]);
+        assert_eq!(s.fb_published.len(), 1, "handle never published");
+    }
 
     // TikTok inbox
     let t = add_target(&st, "tiktok", "open-1", None, &media).await;
