@@ -213,13 +213,7 @@ fn video_metadata(job: &Job) -> serde_json::Value {
         title = job.media_path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Video".into());
     }
     let description: String = job.caption.chars().filter(|c| *c != '<' && *c != '>').take(5000).collect();
-    let tags: Vec<String> = s["tags"]
-        .as_str()
-        .unwrap_or("")
-        .split(',')
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
-        .collect();
+    let tags = youtube_tags(s["tags"].as_str().unwrap_or(""));
     json!({
         "snippet": {
             "title": title,
@@ -478,4 +472,43 @@ async fn set_thumbnail(st: &AppState, token: &str, video_id: &str, path: &std::p
         bail!("{status}: {}", body_snippet(&body));
     }
     Ok(())
+}
+
+/// Splits comma-separated tags and keeps whole tags within YouTube's 500-character
+/// budget (commas count, and a tag containing a space counts its quotes). Over the
+/// limit YouTube rejects the whole upload, so the extra tags are dropped instead.
+fn youtube_tags(raw: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut used = 0;
+    for t in raw.split(',') {
+        let t: String = t.chars().filter(|c| *c != '<' && *c != '>').collect::<String>().trim().to_string();
+        if t.is_empty() || out.iter().any(|o| o.eq_ignore_ascii_case(&t)) {
+            continue;
+        }
+        let cost = t.chars().count() + if t.contains(' ') { 2 } else { 0 } + usize::from(!out.is_empty());
+        if used + cost > 500 {
+            break;
+        }
+        used += cost;
+        out.push(t);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tag_tests {
+    use super::youtube_tags;
+
+    #[test]
+    fn splits_trims_and_dedupes() {
+        assert_eq!(youtube_tags(" space , Science,space,, a b "), vec!["space", "Science", "a b"]);
+    }
+
+    #[test]
+    fn stays_within_500_characters() {
+        let raw = (0..60).map(|i| format!("tag{i:05}")).collect::<Vec<_>>().join(",");
+        let tags = youtube_tags(&raw);
+        let used: usize = tags.iter().map(|t| t.len()).sum::<usize>() + tags.len() - 1;
+        assert!(used <= 500 && tags.len() == 55, "{} tags, {used} chars", tags.len());
+    }
 }

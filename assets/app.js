@@ -254,6 +254,53 @@
     if (top) closeModal(top);
   });
 
+  // ---------- tag input (YouTube tags) ----------
+  // Chips over a hidden comma-separated field, so the form posts what it always did.
+  function initTagInput(box) {
+    const hidden = $('input[type="hidden"]', box);
+    const text = $(".ti-text", box);
+    const counter = $("[data-tags-count]", box.parentElement);
+    const max = +box.dataset.max || 500;
+    let tags = hidden.value.split(",").map((t) => t.trim()).filter(Boolean);
+    // YouTube's 500-character budget: commas between tags count, and a tag with a space is quoted.
+    const cost = (list) => list.reduce((n, t) => n + [...t].length + (/\s/.test(t) ? 2 : 0), 0) + Math.max(0, list.length - 1);
+    function render() {
+      $$(".ti-chip", box).forEach((c) => c.remove());
+      for (const t of tags) {
+        const x = el("button", { type: "button", class: "ti-x", "aria-label": `Remove tag ${t}`, title: "Remove", text: "×" });
+        x.addEventListener("click", () => { tags = tags.filter((v) => v !== t); changed(); text.focus(); });
+        box.insertBefore(el("span", { class: "ti-chip" }, el("span", { text: t }), x), text);
+      }
+      hidden.value = tags.join(", ");
+      text.placeholder = tags.length ? "" : "Add a tag";
+      const used = cost(tags);
+      box.classList.toggle("over", used > max);
+      if (counter) counter.textContent = tags.length
+        ? `${tags.length} tag${tags.length === 1 ? "" : "s"} · ${used}/${max} characters${used > max ? " (YouTube allows " + max + ")" : ""}`
+        : "Press Enter or comma after each tag.";
+    }
+    function changed() { render(); hidden.dispatchEvent(new Event("input", { bubbles: true })); }
+    function add(raw) {
+      let added = false;
+      for (let t of raw.split(",")) {
+        t = t.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().replace(/^#+/, "");
+        if (!t || tags.some((v) => v.toLowerCase() === t.toLowerCase())) continue;
+        tags.push([...t].slice(0, 100).join("")); added = true;
+      }
+      if (added) changed();
+    }
+    const commit = () => { if (text.value.trim()) add(text.value); text.value = ""; };
+    text.addEventListener("keydown", (e) => {
+      if (e.isComposing) return; // Burmese and other IMEs use Enter to pick a word
+      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); commit(); }
+      else if (e.key === "Backspace" && !text.value && tags.length) { tags.pop(); changed(); }
+    });
+    text.addEventListener("input", () => { if (text.value.includes(",")) commit(); }); // pasted lists
+    text.addEventListener("blur", commit);
+    box.addEventListener("click", (e) => { if (e.target === box) text.focus(); });
+    render();
+  }
+
   // ---------- in-place refresh (idiomorph) ----------
   // Live views (calendar, post details) re-fetch every few seconds while a post uploads.
   // Morphing patches only what changed, so modals don't replay their fade-in, images
@@ -764,6 +811,7 @@
     const f = root.matches?.("[data-editor]") ? root : $("[data-editor]", root);
     if (f && !f.dataset.init) { f.dataset.init = "1"; initEditor(f); }
     $$("[data-datepicker]", root).forEach((w) => { if (!w.dataset.init) { w.dataset.init = "1"; initDatePicker(w); } });
+    $$("[data-tags]", root).forEach((w) => { if (!w.dataset.init) { w.dataset.init = "1"; initTagInput(w); } });
     const mp = root.matches?.("[data-media-page]") ? root : $("[data-media-page]", root);
     if (mp && !mp.dataset.init) { mp.dataset.init = "1"; initMediaPage(mp); bindSearch(mp); }
     const wk = root.matches?.(".week") ? root : $(".week", root);

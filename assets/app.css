@@ -186,6 +186,15 @@ input[type=date], input[type=time], input[type=datetime-local] { color-scheme: d
 .field .hint { font-size: 12px; color: var(--text-muted); }
 .input, .select { height: 42px; background: var(--panel); border: 1px solid var(--table-border); border-radius: 8px; color: #fff; font-size: 14px; padding: 0 16px; width: 100%; }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--primary); }
+.tag-input { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px; padding: 6px 8px; background: var(--panel); border: 1px solid var(--table-border); border-radius: 8px; cursor: text; }
+.tag-input:focus-within { border-color: var(--primary); }
+.tag-input.over { border-color: var(--danger-soft); }
+.tag-input .ti-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: 28px; padding: 0 4px 0 10px; border-radius: 6px; background: var(--primary); color: #fff; font-size: 13px; }
+.tag-input .ti-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-input .ti-x { width: 22px; height: 22px; border-radius: 4px; color: #fff; opacity: .75; font-size: 16px; line-height: 1; display: flex; align-items: center; justify-content: center; }
+.tag-input .ti-x:hover { opacity: 1; background: rgba(255,255,255,.15); }
+.tag-input .ti-text { flex: 1; min-width: 120px; height: 28px; background: none; border: 0; outline: 0; color: #fff; font-size: 14px; padding: 0 4px; }
+.tag-input.over + [data-tags-count] { color: var(--danger-soft); }
 .textarea { width: 100%; min-height: 180px; padding: 4px 0; background: transparent; border: 0; color: #fff; font-size: 15px; line-height: 1.5; resize: vertical; }
 .checkrow { display: flex; gap: 10px; align-items: center; cursor: pointer; font-size: 14px; }
 .checkrow input, input[type=checkbox] { appearance: none; -webkit-appearance: none; flex-shrink: 0; width: 20px; height: 20px; margin: 0; border-radius: 4px; border: 1px solid rgba(255,255,255,.2); background: var(--input, #1c1c1c); display: inline-grid; place-content: center; cursor: pointer; transition: background .15s, border-color .15s; }

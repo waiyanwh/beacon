@@ -84,7 +84,12 @@
                   <option value="{{ v }}" {% if (yt.category or '22') == v %}selected{% endif %}>{{ n }}</option>{% endfor %}
                 </select></div>
             </div>
-            <div class="field"><label>Tags</label><input class="input" name="yt_tags" placeholder="comma, separated, tags" value="{{ yt.tags or '' }}"></div>
+            <div class="field"><label for="yt-tags-text">Tags</label>
+              <div class="tag-input" data-tags data-max="500">
+                <input type="hidden" name="yt_tags" value="{{ yt.tags or '' }}">
+                <input class="ti-text" id="yt-tags-text" type="text" autocomplete="off" placeholder="Add a tag">
+              </div>
+              <div class="hint" data-tags-count></div></div>
             <label class="checkrow"><input type="checkbox" name="yt_notify" {% if yt.notify_subscribers is not defined or yt.notify_subscribers %}checked{% endif %}> Notify subscribers</label>
             <label class="checkrow"><input type="checkbox" name="yt_made_for_kids" {% if yt.made_for_kids %}checked{% endif %}> Made for kids</label>
             <div class="small muted">The text above becomes the video description. Vertical videos under 3 minutes become Shorts automatically.</div>
