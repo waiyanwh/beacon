@@ -40,7 +40,7 @@
 Day, week, month and list views. Drag a post to reschedule it, duplicate it, or preview it as it will look on each platform. Every channel avatar carries its platform badge, so two channels with the same name never get mixed up.
 
 ### 🏷️ Customers
-Running several brands? Group each brand's channels under a customer, then focus the calendar on one customer at a time. New posts start with that customer's channels, and one click in the editor swaps to another's.
+Running several brands? Group each brand's channels under a customer (drag and drop in the sidebar), then focus the calendar on one customer at a time. New posts start with that customer's channels, and one click in the editor swaps to another's.
 
 ### 📤 Big uploads that don't break
 Resumable uploads of any size, straight from the browser. A dropped connection, a closed laptop or a server restart just resumes where it stopped. Import from a URL too, and keep everything in a media library.
@@ -129,6 +129,9 @@ Then just ask: *"Post this video to all my channels tomorrow at 7pm"*, *"What di
 **Month view**
 <img src="docs/assets/calendar-month.webp" alt="Month view" width="100%">
 
+**Customers: one brand at a time**
+<img src="docs/assets/customers.webp" alt="Channels grouped by customer, calendar focused on one customer" width="100%">
+
 **Analytics**
 <img src="docs/assets/analytics.webp" alt="Analytics" width="100%">
 
@@ -143,6 +146,7 @@ Then just ask: *"Post this video to all my channels tomorrow at 7pm"*, *"What di
 | [Configuration](docs/configuration.md) | Every setting in `.env` |
 | [Reverse proxy & HTTPS](docs/reverse-proxy.md) | Caddy, nginx, Cloudflare Tunnel |
 | [Connecting channels](docs/platforms/README.md) | YouTube, Facebook Pages, TikTok |
+| [Customers](docs/customers.md) | Group channels by brand, focus on one at a time |
 | [AI agents (MCP)](docs/mcp.md) | Tools, the skill file, uploads from your PC |
 | [HTTP API](docs/api.md) | Upload and import media with a key |
 | [Operations](docs/operations.md) | Backups, restore, logs, troubleshooting |

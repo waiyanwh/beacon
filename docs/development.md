@@ -32,6 +32,7 @@ src/
 ├── tus.rs           resumable browser uploads (tus 1.0)
 ├── media.rs         media library, ffprobe checks, thumbnails, retention
 ├── posts.rs         calendar, editor, validation, scheduling
+├── customers.rs     customers (channel groups by brand)
 ├── worker.rs        the publishing loop: claims due targets, retries with backoff,
 │                    polls processing, daily backups and cleanup
 ├── platform/
@@ -40,6 +41,7 @@ src/
 │   ├── facebook.rs  feed/photos/videos/stories, link cards, text backgrounds
 │   └── tiktok.rs    inbox upload and Direct Post
 ├── analytics.rs     metrics collection (every 3 h) and the Analytics page
+├── pages.rs         channels menu actions, customer windows, settings, legal pages
 ├── api.rs           API keys, /api/v1/media upload & import, MCP page
 ├── mcp.rs           MCP server (JSON-RPC over Streamable HTTP)
 └── mock_tests.rs    fake platforms + end-to-end tests

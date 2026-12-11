@@ -61,7 +61,7 @@ docker compose up -d
 
 Database migrations run automatically on start. Uploads in progress resume after the restart.
 
-Pin a version instead of `latest` if you prefer: `image: ghcr.io/waiyanwh/beacon:0.1.0`.
+Pin a version instead of `latest` if you prefer: `image: ghcr.io/waiyanwh/beacon:0.2.0`.
 
 ## Building from source
 

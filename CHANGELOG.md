@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to Beacon. Versions follow [semantic versioning](https://semver.org); Docker images are tagged with the version (`ghcr.io/waiyanwh/beacon:0.2.0`) and `latest`.
+
+## 0.2.0 (2026-12-11)
+
+### Added
+
+- **Customers.** Group channels by brand or client, as in Postiz ([guide](docs/customers.md)).
+  - "Move / add to customer" in each channel's menu, or drag a channel onto a customer's group in the sidebar.
+  - Collapsible customer groups, with rename (renaming onto an existing name merges the two).
+  - "Select Customer" in the calendar toolbar focuses the calendar on one customer; the choice is remembered.
+  - New posts start with the focused customer's channels, and the editor can select one customer's channels in one click.
+  - MCP: `list_channels` reports each channel's customer, and `create_post` accepts `customer` instead of `channel_ids`.
+- **YouTube tags as chips.** Enter or comma adds a tag, × or Backspace removes one, pasted lists are split, and a counter tracks YouTube's 500-character limit. Tags beyond the limit are dropped at upload instead of failing it.
+- The editor's YouTube preview shows the custom thumbnail as the video cover; other previews show the frame Beacon grabbed. The post details window shows the custom thumbnail too.
+
+### Fixed
+
+- Photo thumbnails were missing with the ffmpeg in the Docker image (it reports success without writing a frame when seeking into a still image). Missing thumbnails are now rebuilt on first view, so existing photos repair themselves.
+- The calendar and post details no longer flicker while a post uploads: they update in place instead of re-rendering, keep the week view's scroll position, and stop refreshing once nothing is uploading.
+
+### Upgrading
+
+Pull the new image and restart (`docker compose pull && docker compose up -d`). A database migration adds the customers table on start; existing data is unchanged.
+
+## 0.1.0 (2026-12-10)
+
+First public version: calendar (day, week, month, list), post editor with per-platform previews, resumable uploads and media library, YouTube / Facebook Pages / TikTok publishing with retries, analytics, MCP server and HTTP API.
