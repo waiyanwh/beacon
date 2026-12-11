@@ -228,9 +228,26 @@ pub(crate) async fn run_target(st: &AppState, target_id: i64, polling: bool) -> 
                 target_id,
                 "UPDATE post_targets SET state='published', external_id=?2, external_url=?3, last_error=?4,
                    published_at=?5, session_json=NULL, next_retry_at=NULL, progress_bytes=?6, updated_at=?5 WHERE id=?1",
-                vec![v(external_id), v(url), v(warning.clone()), v(now()), v(job.media_size as i64)],
+                vec![v(external_id.clone()), v(url), v(warning.clone()), v(now()), v(job.media_size as i64)],
             )
             .await?;
+            // Only after the post is recorded as published: a crash here can skip the comment, never repeat it.
+            let mut warning = warning;
+            if job.account.platform == "facebook" {
+                match platform::facebook::first_comment(st, &job, &external_id).await {
+                    Some(Ok(id)) => tracing::info!("target {target_id}: first comment {id}"),
+                    Some(Err(e)) => {
+                        let w = format!("Posted, but the first comment was not added: {e}");
+                        let w = match warning.take() {
+                            Some(prev) => format!("{prev}\n{w}"),
+                            None => w,
+                        };
+                        set_state(st, target_id, "UPDATE post_targets SET last_error=?2 WHERE id=?1", vec![v(w.clone())]).await?;
+                        warning = Some(w);
+                    }
+                    None => {}
+                }
+            }
             log_attempt(st, target_id, started, "published", warning).await;
         }
         Ok(Outcome::Processing { external_id, url }) => {

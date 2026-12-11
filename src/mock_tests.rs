@@ -29,6 +29,7 @@ struct Mock {
     fb_chunk_total: u64,
     fb_chunk_failed: bool,
     fb_finished: Vec<String>,
+    fb_comments: Vec<(String, String)>,
     fb_feed: Vec<String>,
     fb_photos: Vec<(bool, usize)>,
     fb_ai: Vec<String>,
@@ -242,6 +243,16 @@ async fn fb_rupload(State(m): State<M>, h: HeaderMap, body: Bytes) -> Json<Value
     Json(json!({"success": true}))
 }
 
+async fn fb_comment(State(m): State<M>, Path(id): Path<String>, body: String) -> Response {
+    assert!(body.contains("access_token=tok"), "comment as the Page: {body}");
+    if body.contains("message=refuse+me") {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": {"code": 200, "message": "(#200) The permission(s) pages_manage_engagement are not available"}}))).into_response();
+    }
+    let mut s = m.lock().unwrap();
+    s.fb_comments.push((id, body));
+    Json(json!({"id": format!("comment-{}", s.fb_comments.len())})).into_response()
+}
+
 // ---------- TikTok ----------
 async fn tt_init(State(m): State<M>, Json(v): Json<Value>) -> Json<Value> {
     bump(&m, "tt_init");
@@ -292,6 +303,7 @@ async fn start_mock() -> M {
         .route("/v27.0/{id}", get(fb_get).post(fb_post))
         .route("/v27.0/{page}/videos", post(fb_publish))
         .route("/v27.0/{page}/feed", post(fb_feed))
+        .route("/v27.0/{page}/comments", post(fb_comment))
         .route("/v27.0/{page}/photos", post(fb_photos))
         .route("/v27.0/{page}/photo_stories", post(fb_photo_story))
         .route("/v27.0/{page}/video_stories", post(fb_video_story))
@@ -450,9 +462,10 @@ async fn publishers_resume_and_deliver_exact_bytes() {
         s.fb_handle_broken = true;
         s.fb.clear();
     }
-    let t = add_target(&st, "facebook", "page-1", Some("user-tok"), &media).await;
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some(&media), "Caption #tag", json!({"first_comment": "Link in bio 👇"})).await;
     let (state, ext, err) = drive(&st, t).await;
     assert_eq!(state, "published", "facebook chunked error: {err:?}");
+    assert_eq!(err, None, "no warning");
     assert_eq!(ext.as_deref(), Some("fb-video-2"));
     {
         let s = m.lock().unwrap();
@@ -461,6 +474,9 @@ async fn publishers_resume_and_deliver_exact_bytes() {
         assert_eq!(s.fb_finished.len(), 1, "finished exactly once");
         assert!(s.fb_finished[0].contains("description=Caption+%23tag") && s.fb_finished[0].contains("published=true"), "{}", s.fb_finished[0]);
         assert_eq!(s.fb_published.len(), 1, "handle never published");
+        assert_eq!(s.fb_comments.len(), 1, "one first comment");
+        assert_eq!(s.fb_comments[0].0, "fb-video-2", "comment goes on the video once it is live");
+        assert!(s.fb_comments[0].1.contains("message=Link+in+bio+%F0%9F%91%87"), "{}", s.fb_comments[0].1);
     }
 
     // TikTok inbox
@@ -494,19 +510,29 @@ async fn publishers_resume_and_deliver_exact_bytes() {
     assert!(m.lock().unwrap().fb_feed[1].contains("link=https%3A%2F%2Fexample.com%2Fa"), "{}", m.lock().unwrap().fb_feed[1]);
 
     // Facebook photo post.
-    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("i1"), "A photo", json!({"post_type": "post"})).await;
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("i1"), "A photo", json!({"post_type": "post", "first_comment": "Shop: example.com"})).await;
     let (state, ext, err) = drive(&st, t).await;
     assert_eq!(state, "published", "fb photo: {err:?}");
     assert_eq!(ext.as_deref(), Some("page-1_photo1"));
+    assert_eq!(m.lock().unwrap().fb_comments.last().unwrap().0, "page-1_photo1");
+
+    // A refused first comment leaves the post published, with a warning that says how to fix it.
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), None, "Text", json!({"post_type": "post", "first_comment": "refuse me"})).await;
+    let (state, _, warn) = drive(&st, t).await;
+    assert_eq!(state, "published");
+    let warn = warn.unwrap_or_default();
+    assert!(warn.contains("first comment was not added") && warn.contains("pages_manage_engagement"), "{warn}");
     assert_eq!(m.lock().unwrap().fb_photos.last(), Some(&(true, 300000)));
 
     // Facebook photo story (unpublished upload, then photo_stories).
-    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("i1"), "", json!({"post_type": "story", "made_with_ai": true})).await;
+    let comments_before = m.lock().unwrap().fb_comments.len();
+    let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("i1"), "", json!({"post_type": "story", "made_with_ai": true, "first_comment": "x"})).await;
     let (state, ext, err) = drive(&st, t).await;
     assert_eq!(state, "published", "fb photo story: {err:?}");
     assert_eq!(ext.as_deref(), Some("story-photo-post"));
     assert_eq!(m.lock().unwrap().fb_photos.last(), Some(&(false, 300000)));
     assert!(m.lock().unwrap().fb_story[0].contains("is_ai_generated=true"));
+    assert_eq!(m.lock().unwrap().fb_comments.len(), comments_before, "stories get no comment");
 
     // Facebook video story (start → upload → wait → finish).
     let t = add_target_with(&st, "facebook", "page-1", Some("user-tok"), Some("m1"), "", json!({"post_type": "story"})).await;

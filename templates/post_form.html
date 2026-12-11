@@ -144,6 +144,8 @@
                 <input class="input" name="fb_url" type="url" placeholder="https://…" value="{{ fb.url or '' }}" data-fb-url></div>
               <div class="field"><label>Video Title (only for video Post)</label>
                 <input class="input" name="fb_title" maxlength="255" placeholder="Leave empty to use the title above" value="{{ fb.title or '' }}"></div>
+              <div class="field"><label>First comment</label>
+                <textarea class="input" name="fb_first_comment" rows="3" style="height:auto;padding:10px 16px;resize:vertical;line-height:1.5" maxlength="8000" placeholder="Optional: posted as the Page right after the post goes live">{{ fb.first_comment or '' }}</textarea></div>
             </div>
             <label class="checkrow"><input type="checkbox" name="fb_ai" {% if fb.made_with_ai %}checked{% endif %}> Made with AI</label>
             <div class="field" data-fb-bgwrap>

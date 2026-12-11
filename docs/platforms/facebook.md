@@ -15,6 +15,7 @@ You need a Meta app with the Pages permissions. About 10 minutes. Beacon posts t
 Open **Use cases → Manage everything on your Page → Customize**. `pages_show_list`, `business_management` and `public_profile` are already included. Click **Add** next to:
 
 - `pages_manage_posts`: publish posts, photos, videos and stories
+- `pages_manage_engagement`: add the first comment as the Page
 - `pages_read_engagement`: read reactions, comments and shares
 - `read_insights`: video views and follower counts for Analytics
 
@@ -61,11 +62,12 @@ You (the app admin) can use these permissions without App Review as long as only
 
 | | |
 |---|---|
-| **Video** | Any length Facebook accepts, uploaded with the resumable API. Optional video title. |
+| **Video** | Any length Facebook accepts, uploaded with the resumable API. Optional video title. If Facebook refuses the uploaded file (error 6000/1363019), Beacon uploads it again in chunks to the Page and publishes that. |
 | **Photo** | One image with a caption. |
 | **Text** | With a link card (`url`), or a coloured background for short text (≤ 130 characters, no link). |
 | **Story** | A photo or video (stories have no text). |
 | **Made with AI** | Sets Meta's AI label on the post. |
+| **First comment** | A comment the Page adds right after a video, photo or text post goes live (not stories). If it fails, the post stays published and shows a warning. |
 
 ## Tokens
 
@@ -76,4 +78,5 @@ Facebook logins last about 60 days. Beacon warns in the channel list a week befo
 - **"URL blocked" / "Can't load URL"**: the redirect URI isn't in Valid OAuth Redirect URIs exactly, or the domain isn't in **App domains** (App settings → Basic).
 - **Your Page isn't listed after connecting**: during sign-in, choose **Edit access** and tick the Page. Your account needs permission to create content on it.
 - **Posts succeed but nobody sees them**: the app is still in Development mode (step 6).
+- **"Posted, but the first comment was not added"**: the login is missing `pages_manage_engagement`. Add it to the app (step 2), then reconnect with **Add Channel → Facebook**.
 - **The background was dropped**: Facebook retires background presets over time; Beacon then posts the text plainly and shows a warning.

@@ -155,6 +155,7 @@ pub fn tools() -> Value {
                     "url": { "type": "string", "description": "Link card, text posts only" },
                     "video_title": { "type": "string" },
                     "made_with_ai": { "type": "boolean" },
+                    "first_comment": { "type": "string", "description": "Comment the Page adds right after the post goes live (not for stories)" },
                     "background_preset_id": { "type": "string", "description": "Coloured background for text-only posts ≤ 130 chars (see list_facebook_backgrounds)" } } },
                 "tiktok": { "type": "object", "properties": {
                     "mode": { "type": "string", "enum": ["inbox", "direct"], "default": "inbox" },
@@ -328,6 +329,7 @@ fn to_form(a: &Value) -> anyhow::Result<Vec<(String, String)>> {
     push("fb_url", s(fb, "url").unwrap_or_default());
     push("fb_title", s(fb, "video_title").unwrap_or_default());
     push("fb_bg", s(fb, "background_preset_id").unwrap_or_default());
+    push("fb_first_comment", s(fb, "first_comment").unwrap_or_default());
     if flag(fb, "made_with_ai", false) {
         push("fb_ai", "on".into());
     }

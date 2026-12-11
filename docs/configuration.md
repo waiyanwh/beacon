@@ -33,7 +33,7 @@ Beacon is configured with environment variables, normally in `.env` next to `doc
 | Variable | Meaning |
 |---|---|
 | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Meta app credentials. See [platforms/facebook.md](platforms/facebook.md). |
-| `FACEBOOK_SCOPES` | Override the requested permissions (default: `pages_show_list,business_management,pages_manage_posts,pages_read_engagement,read_insights`). |
+| `FACEBOOK_SCOPES` | Override the requested permissions (default: `pages_show_list,business_management,pages_manage_posts,pages_manage_engagement,pages_read_engagement,read_insights`). |
 | `FACEBOOK_GRAPH_VERSION` | Graph API version (default `v27.0`). |
 
 ## TikTok

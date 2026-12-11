@@ -73,7 +73,7 @@ Self-hosted, single owner, no telemetry. Tokens are encrypted at rest (XChaCha20
 | | What you can post | Options |
 |---|---|---|
 | <img src="assets/img/youtube.svg" height="14"> **YouTube** | Videos (Shorts included) | Title, description, privacy, category, tags, made for kids, notify subscribers, custom thumbnail |
-| <img src="assets/img/facebook.png" height="14"> **Facebook Pages** | Video, photo, text, link posts, stories | Coloured text backgrounds, link cards, video title, "Made with AI" label |
+| <img src="assets/img/facebook.png" height="14"> **Facebook Pages** | Video, photo, text, link posts, stories | Coloured text backgrounds, link cards, video title, first comment, "Made with AI" label |
 | <img src="assets/img/tiktok.png" height="14"> **TikTok** | Videos | Inbox upload (finish in the app) or direct post, privacy, comments, duet, stitch |
 
 ## 🚀 Quick start

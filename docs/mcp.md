@@ -101,7 +101,7 @@ Every tool carries a full JSON schema and description, so agents discover the de
   "text": "Two pump blood to the gills, one to the body 🐙",
   "per_channel": [{ "channel_id": 4, "text": "3 hearts?! 🐙 #ocean #facts" }],
   "youtube": { "privacy": "public", "tags": "ocean,science" },
-  "facebook": { "post_type": "post", "made_with_ai": false },
+  "facebook": { "post_type": "post", "made_with_ai": false, "first_comment": "Link in bio 👇" },
   "tiktok": { "mode": "inbox" }
 }
 ```

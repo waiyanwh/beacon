@@ -32,7 +32,7 @@ Beacon is the user's own self-hosted social media scheduler. Its MCP server (too
 
 - **YouTube**: needs a video. Title ≤ 100 characters (required: write one if the user didn't). Description ≤ 5,000. Privacy defaults to public; use `unlisted`/`private` when asked. Thumbnail: an image ≤ 2 MB via `thumbnail_media_id`.
 - **TikTok**: needs a video, caption ≤ 2,200. Unless the server has direct posting enabled, videos go to the **TikTok inbox**: the user must open the TikTok app and press post. Tell them so, with the caption ready to paste. At most 5 videos may wait in the inbox per day.
-- **Facebook Pages**: video, one photo, or text only. `facebook.post_type: "story"` for stories (photo/video, no text). `facebook.url` adds a link card to text posts. `background_preset_id` (from `list_facebook_backgrounds`) only for text-only posts ≤ 130 characters with no link.
+- **Facebook Pages**: video, one photo, or text only. `facebook.post_type: "story"` for stories (photo/video, no text). `facebook.url` adds a link card to text posts. `background_preset_id` (from `list_facebook_backgrounds`) only for text-only posts ≤ 130 characters with no link. `facebook.first_comment` makes the Page comment on its own post once it is live (not stories).
 - Different text per platform → `per_channel` (e.g. hashtags on TikTok, a longer description on YouTube).
 - Write captions in the language the user writes to you in, unless they ask otherwise. Keep non-English text exactly as given.
 

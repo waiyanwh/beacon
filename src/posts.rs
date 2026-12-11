@@ -611,12 +611,17 @@ pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<
                         return Err(format!("{}: Facebook posts can be at most 63,206 characters.", a.name));
                     }
                 }
+                let first_comment = if post_type == "story" { "" } else { field(f, "fb_first_comment").map(str::trim).unwrap_or("") };
+                if first_comment.chars().count() > 8000 {
+                    return Err(format!("{}: the first comment can be at most 8,000 characters.", a.name));
+                }
                 json!({
                     "post_type": post_type,
                     "url": url,
                     "title": field(f, "fb_title").map(str::trim).unwrap_or(""),
                     "made_with_ai": field(f, "fb_ai").is_some(),
                     "text_format_preset_id": field(f, "fb_bg").unwrap_or(""),
+                    "first_comment": first_comment,
                 })
             }
             _ => json!({}),

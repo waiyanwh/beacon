@@ -2,6 +2,16 @@
 
 All notable changes to Beacon. Versions follow [semantic versioning](https://semver.org); Docker images are tagged with the version (`ghcr.io/waiyanwh/beacon:0.2.1`) and `latest`.
 
+## Unreleased
+
+### Added
+
+- **Facebook first comment.** A "First comment" field in Facebook Settings (and `facebook.first_comment` in MCP `create_post`): the Page comments on its own post right after it goes live. Stories are skipped. A failed comment leaves the post published with a warning. Needs the `pages_manage_engagement` permission: reconnect Facebook once after updating.
+
+### Fixed
+
+- **Facebook video "There was a problem with uploading your video" (6000/1363019).** When Facebook refuses the uploaded file handle, Beacon now uploads the video again with the Page's chunked upload and publishes that, instead of failing.
+
 ## 0.2.1 (2026-12-11)
 
 ### Changed

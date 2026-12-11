@@ -69,7 +69,7 @@ impl Config {
                 "FACEBOOK_APP_ID",
                 "FACEBOOK_APP_SECRET",
                 "FACEBOOK_SCOPES",
-                "pages_show_list,business_management,pages_manage_posts,pages_read_engagement,read_insights",
+                "pages_show_list,business_management,pages_manage_posts,pages_manage_engagement,pages_read_engagement,read_insights",
             ),
             tiktok: app(
                 "TIKTOK_CLIENT_KEY",

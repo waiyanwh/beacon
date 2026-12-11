@@ -779,6 +779,27 @@ async fn mark_video_ai(st: &AppState, job: &Job, vid: &str, page_token: &str) {
     }
 }
 
+/// The "first comment" setting: posts it as the Page under the live post (video id, photo post or feed post).
+/// Returns None when there is nothing to comment.
+pub async fn first_comment(st: &AppState, job: &Job, object_id: &str) -> Option<Result<String, String>> {
+    let text = job.settings["first_comment"].as_str().map(str::trim).unwrap_or("");
+    if text.is_empty() || opts(job).story || object_id.is_empty() {
+        return None;
+    }
+    let token = match accounts::access_token(st, &job.account).await {
+        Ok(t) => t,
+        Err(e) => return Some(Err(e.message().to_string())),
+    };
+    let form = vec![("access_token", token), ("message", text.to_string())];
+    Some(match post_form(st, format!("{}/{object_id}/comments", graph()), form, "first comment").await {
+        Ok(v) => Ok(v["id"].as_str().unwrap_or_default().to_string()),
+        Err(PublishError::Fail(m)) if m.contains("missing a permission") || m.contains("code 200/") || m.contains("code 10/") => Err(format!(
+            "{m}\n\nCommenting needs the pages_manage_engagement permission: reconnect Facebook (Add Channel → Facebook Pages) and allow it."
+        )),
+        Err(e) => Err(e.message().to_string()),
+    })
+}
+
 /// Find a feed post created after `since` with this message (to never post twice after a lost answer).
 async fn find_feed_post(st: &AppState, job: &Job, since: i64, page_token: &str) -> Result<Option<String>, PublishError> {
     let url = format!(
