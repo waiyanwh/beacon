@@ -1,0 +1,18 @@
+{% import "icons.html" as i %}
+<div class="overlay" data-modal>
+  <div class="modal-pos" data-backdrop>
+    <div class="modal" style="width:460px">
+      <div class="mtitle">New customer</div>
+      <button class="mclose" type="button" data-close>{{ i.close() }}</button>
+      <form class="cust-form" hx-post="/customers" hx-swap="none">
+        <div class="field">
+          <label for="cust-name">Name</label>
+          <input class="input" id="cust-name" name="name" placeholder="e.g. a brand or client" autocomplete="off" maxlength="60" autofocus>
+          <div class="hint">Then drag that brand's channels onto it in the Channels list.</div>
+        </div>
+        <div id="cust-error"></div>
+        <div class="cust-actions"><button class="btn primary" type="submit">Create</button></div>
+      </form>
+    </div>
+  </div>
+</div>

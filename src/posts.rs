@@ -266,23 +266,27 @@ pub async fn calendar(
     let accounts = accounts::list(&st).await?;
     let customers = crate::customers::list(&st).await?;
     let picked = q.customer.clone().or_else(|| jar.get("customer").map(|c| c.value().to_string()));
+    // Only customers with channels can be focused (an empty one would show nothing).
+    let focusable: Vec<crate::customers::Customer> = customers.iter().filter(|c| c.channels > 0).cloned().collect();
     let current = picked
         .as_deref()
         .and_then(|v| v.parse::<i64>().ok())
-        .and_then(|id| customers.iter().find(|c| c.id == id).cloned());
+        .and_then(|id| focusable.iter().find(|c| c.id == id).cloned());
     if let Some(cu) = &current {
         let ids: std::collections::HashSet<i64> =
             accounts.iter().filter(|a| a.customer_id == Some(cu.id)).map(|a| a.id).collect();
         posts.retain(|p| p.targets.iter().any(|t| ids.contains(&t.account_id)));
     }
-    // Sidebar: channels without a customer first, then one group per customer (list() sorts them).
+    // Sidebar: channels without a customer first, then every customer by name, empty ones too
+    // (they stay as drop targets until deleted).
     let mut groups: Vec<serde_json::Value> = vec![];
-    for a in &accounts {
-        let key = a.customer_id;
-        if groups.last().is_none_or(|g| g["id"].as_i64() != key) {
-            groups.push(json!({ "id": key, "name": a.customer, "accounts": [] }));
-        }
-        groups.last_mut().unwrap()["accounts"].as_array_mut().unwrap().push(json!(a));
+    let loose: Vec<&accounts::Account> = accounts.iter().filter(|a| a.customer_id.is_none()).collect();
+    if !loose.is_empty() {
+        groups.push(json!({ "id": null, "name": null, "accounts": loose }));
+    }
+    for c in &customers {
+        let mine: Vec<&accounts::Account> = accounts.iter().filter(|a| a.customer_id == Some(c.id)).collect();
+        groups.push(json!({ "id": c.id, "name": c.name, "accounts": mine }));
     }
 
     let mut cols = vec![];
@@ -331,6 +335,7 @@ pub async fn calendar(
         "accounts": accounts,
         "groups": groups,
         "customers": customers,
+        "focusable": focusable,
         "customer": current,
         "now_hour": chrono::Timelike::hour(&local_now),
         "now_pct": chrono::Timelike::minute(&local_now) as f64 / 60.0 * 100.0,
@@ -405,7 +410,8 @@ pub async fn new_form(State(st): State<AppState>, jar: CookieJar, Query(q): Quer
         });
     let at_local = off.timestamp_opt(at, 0).unwrap().format("%Y-%m-%dT%H:%M").to_string();
     // With the calendar focused on one customer, a new post starts with that customer's channels.
-    let customers = crate::customers::list(&st).await?;
+    let customers: Vec<crate::customers::Customer> =
+        crate::customers::list(&st).await?.into_iter().filter(|c| c.channels > 0).collect();
     let focus: Vec<i64> = match (q.channel, q.from, jar.get("customer").and_then(|c| c.value().parse::<i64>().ok())) {
         (None, None, Some(cid)) => accounts
             .iter()

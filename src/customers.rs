@@ -48,7 +48,8 @@ pub async fn find(st: &AppState, name: &str) -> Result<Option<Customer>> {
 }
 
 /// Puts a channel under the named customer, creating it if needed. An empty name takes
-/// the channel out of its customer. Customers left with no channels are removed.
+/// the channel out of its customer. A customer left with no channels stays (as an empty
+/// group to drop channels into) until it is deleted.
 pub async fn assign(st: &AppState, account_id: i64, name: &str) -> Result<Option<i64>> {
     let name = clean_name(name);
     st.db
@@ -68,7 +69,6 @@ pub async fn assign(st: &AppState, account_id: i64, name: &str) -> Result<Option
                 })
             };
             tx.execute("UPDATE accounts SET customer_id=?2 WHERE id=?1", rusqlite::params![account_id, cid])?;
-            prune(&tx)?;
             tx.commit()?;
             Ok(cid)
         })
@@ -94,18 +94,36 @@ pub async fn rename(st: &AppState, id: i64, name: &str) -> Result<()> {
                     tx.execute("UPDATE customers SET name=?2 WHERE id=?1", rusqlite::params![id, name])?;
                 }
             }
-            prune(&tx)?;
             tx.commit()?;
             Ok(())
         })
         .await
 }
 
-fn prune(c: &rusqlite::Connection) -> rusqlite::Result<usize> {
-    c.execute(
-        "DELETE FROM customers WHERE id NOT IN (SELECT customer_id FROM accounts WHERE customer_id IS NOT NULL)",
-        [],
-    )
+/// Creates an empty customer. Fails if the name is taken (names ignore case).
+pub async fn create(st: &AppState, name: &str) -> Result<i64> {
+    let name = clean_name(name);
+    anyhow::ensure!(!name.is_empty(), "Give the customer a name.");
+    anyhow::ensure!(find(st, &name).await?.is_none(), "A customer named \"{name}\" already exists.");
+    st.db
+        .call(move |c| {
+            c.execute("INSERT INTO customers(name, created_at) VALUES(?1, ?2)", rusqlite::params![name, now()])?;
+            Ok(c.last_insert_rowid())
+        })
+        .await
+}
+
+/// Deletes a customer. Its channels stay, without a customer; no posts are touched.
+pub async fn delete(st: &AppState, id: i64) -> Result<()> {
+    st.db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("UPDATE accounts SET customer_id=NULL WHERE customer_id=?1", [id])?;
+            tx.execute("DELETE FROM customers WHERE id=?1", [id])?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
 }
 
 #[cfg(test)]

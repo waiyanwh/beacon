@@ -120,3 +120,22 @@ pub async fn customer_rename(
     crate::customers::rename(&st, id, &f.name).await?;
     Ok(changed("Customer updated."))
 }
+
+pub async fn customer_new_form(State(st): State<AppState>) -> AppResult<Response> {
+    Ok(st.render("customer_new.html", json!({}))?.into_response())
+}
+
+pub async fn customer_create(State(st): State<AppState>, axum::Form(f): axum::Form<NameForm>) -> AppResult<Response> {
+    match crate::customers::create(&st, &f.name).await {
+        Ok(_) => Ok(changed(&format!("Customer {} created. Drag channels onto it.", crate::customers::clean_name(&f.name)))),
+        Err(e) => modal_error(&st, "#cust-error", &e.to_string()),
+    }
+}
+
+pub async fn customer_delete(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
+    let c = crate::customers::get(&st, id)
+        .await?
+        .ok_or_else(|| crate::app::AppError::new(axum::http::StatusCode::NOT_FOUND, "No such customer"))?;
+    crate::customers::delete(&st, id).await?;
+    Ok(changed(&format!("Customer {} deleted. Its channels are still connected.", c.name)))
+}

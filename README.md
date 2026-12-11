@@ -40,7 +40,7 @@
 Day, week, month and list views. Drag a post to reschedule it, duplicate it, or preview it as it will look on each platform. Every channel avatar carries its platform badge, so two channels with the same name never get mixed up.
 
 ### 🏷️ Customers
-Running several brands? Group each brand's channels under a customer (drag and drop in the sidebar), then focus the calendar on one customer at a time. New posts start with that customer's channels, and one click in the editor swaps to another's.
+Running several brands? Create a customer per brand and drag its channels onto it, then focus the calendar on one customer at a time. New posts start with that customer's channels, and one click in the editor swaps to another's.
 
 ### 📤 Big uploads that don't break
 Resumable uploads of any size, straight from the browser. A dropped connection, a closed laptop or a server restart just resumes where it stopped. Import from a URL too, and keep everything in a media library.

@@ -14,12 +14,12 @@
     <span style="font-size:16px;font-weight:600">Upcoming & recent</span>
     {% endif %}
   </div>
-  {% if customers %}
+  {% if focusable %}
   <button type="button" class="cust-select {% if customer %}active{% endif %}" data-menu="cust-menu" title="Select Customer">{{ i.user() }}{% if customer %}<span>{{ customer.name }}</span>{% endif %}</button>
   <div class="pop-menu cust-menu" id="cust-menu" hidden>
     <div class="pm-title">Customers</div>
     <a class="item {% if not customer %}on{% endif %}" href="/?view={{ view }}&date={{ date }}&customer=all" hx-get="/?view={{ view }}&date={{ date }}&customer=all" hx-target="#calendar">All customers</a>
-    {% for c in customers %}<a class="item {% if customer and customer.id == c.id %}on{% endif %}" href="/?view={{ view }}&date={{ date }}&customer={{ c.id }}" hx-get="/?view={{ view }}&date={{ date }}&customer={{ c.id }}" hx-target="#calendar">{{ c.name }}<span class="n">{{ c.channels }}</span></a>{% endfor %}
+    {% for c in focusable %}<a class="item {% if customer and customer.id == c.id %}on{% endif %}" href="/?view={{ view }}&date={{ date }}&customer={{ c.id }}" hx-get="/?view={{ view }}&date={{ date }}&customer={{ c.id }}" hx-target="#calendar">{{ c.name }}<span class="n">{{ c.channels }}</span></a>{% endfor %}
   </div>
   {% endif %}
   <div class="seg">

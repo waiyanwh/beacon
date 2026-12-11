@@ -5,7 +5,7 @@
 {% block heading %}Calendar{% endblock %}
 {% block body %}
 <aside class="channels" id="channels">
-  <div class="head"><h2>Channels</h2></div>
+  <div class="head"><h2>Channels</h2>{% if accounts %}<button type="button" class="ch-newcust" hx-get="/customers/new" hx-target="#modal-root" title="Create a customer (a group for one brand's channels)">{{ i.user_add() }}<span>New customer</span></button>{% endif %}</div>
   <div style="display:flex;flex-direction:column;gap:8px">
     <button class="btn-add-channel" hx-get="/channels/add" hx-target="#modal-root">{{ i.add_channel() }}<span>Add Channel</span></button>
     {% if accounts %}
@@ -19,13 +19,15 @@
     <div class="ch-group" data-group="{{ g.id }}" data-drop-customer="{{ g.name }}">
       <div class="ch-ghead">
         <button type="button" class="ch-gtoggle" data-group-toggle aria-expanded="true">{{ i.chev_down() }}<span>{{ g.name }}</span></button>
-        <button type="button" class="ch-gedit" title="Edit customer name" hx-get="/customers/{{ g.id }}/rename" hx-target="#modal-root">{{ i.edit() }}</button>
+        <button type="button" class="ch-gedit" title="Edit customer name" aria-label="Edit customer name" hx-get="/customers/{{ g.id }}/rename" hx-target="#modal-root">{{ i.edit() }}</button>
+        <button type="button" class="ch-gedit" title="Delete customer" aria-label="Delete customer" hx-post="/customers/{{ g.id }}/delete" hx-swap="none" data-confirm-yes="Yes, delete it" hx-confirm="Delete the customer {{ g.name }}?{% if g.accounts %} Its {{ g.accounts|length }} channel{{ 's' if g.accounts|length != 1 }} stay connected, just without a customer.{% endif %} No posts are deleted.">{{ i.trash_sm() }}</button>
       </div>
       <div class="ch-gbody">
     {% else %}
     <div class="ch-group ungrouped" data-drop-customer="">
       <div class="ch-gbody">
     {% endif %}
+    {% if g.name and not g.accounts %}<div class="ch-gempty">No channels yet. Drag a channel here.</div>{% endif %}
     {% for a in g.accounts %}
         <div class="ch-row {% if a.disabled %}disabled{% endif %}" data-channel="{{ a.id }}" {% if customers %}draggable="true"{% endif %} title="{{ a.name }}{% if a.status != 'ok' %} — {{ a.status_detail or 'Reconnect needed' }}{% endif %}">
           <div class="bar"></div>

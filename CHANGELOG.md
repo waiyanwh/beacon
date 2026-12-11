@@ -2,6 +2,15 @@
 
 All notable changes to Beacon. Versions follow [semantic versioning](https://semver.org); Docker images are tagged with the version (`ghcr.io/waiyanwh/beacon:0.2.0`) and `latest`.
 
+## Unreleased
+
+### Changed
+
+- **Customers stay until you delete them.** A customer whose channels have all left it is now kept as an empty group ("No channels yet. Drag a channel here.") instead of disappearing, so you can drag channels back in.
+- **New customer** button next to the Channels heading: create the brands first, then drag channels onto them.
+- **Delete customer** (bin icon on the group): its channels stay connected, without a customer; no posts are deleted.
+- The calendar's Select Customer list and the editor's customer button only list customers that have channels.
+
 ## 0.2.0 (2026-12-11)
 
 ### Added

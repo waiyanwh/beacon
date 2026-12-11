@@ -6,6 +6,10 @@ Customers are optional. Until you create one, Beacon looks exactly as before.
 
 <img src="assets/customers.webp" alt="Channels grouped by customer, and the calendar focused on one customer" width="100%">
 
+## Create a customer
+
+Click **New customer** next to the **Channels** heading, give it a name, then drag that brand's channels onto it. You can also create one straight from a channel's menu (below).
+
 ## Put a channel under a customer
 
 1. In the **Channels** list, open the channel's **⋮** menu and choose **Move / add to customer**.
@@ -16,7 +20,7 @@ Customers are optional. Until you create one, Beacon looks exactly as before.
 
 Once a customer exists you can also **drag a channel** in the sidebar onto another customer's group. Drop it on the channels without a customer to take it out of its customer. If every channel already has one, a *Drop here to remove from its customer* box appears while you drag.
 
-Each channel belongs to at most one customer. A customer disappears on its own when its last channel leaves it.
+Each channel belongs to at most one customer. A customer with no channels stays in the list as an empty group, ready for you to drag channels into, until you delete it.
 
 ## The sidebar
 
@@ -24,10 +28,11 @@ Channels without a customer come first, then one group per customer, in alphabet
 
 - Click a customer's name to collapse or expand its group. Your browser remembers which groups are collapsed.
 - Hover the name and click the pencil to rename the customer. Renaming it to the name of another customer merges the two.
+- Hover the name and click the bin to delete the customer. Its channels stay connected, just without a customer, and no posts are deleted.
 
 ## Focus on one customer
 
-When at least one customer exists, a **👤 Select Customer** button appears in the calendar toolbar, next to Day / Week / Month.
+When at least one customer has channels, a **👤 Select Customer** button appears in the calendar toolbar, next to Day / Week / Month. Customers without channels are not listed there.
 
 - Pick a customer to see only posts that go to at least one of its channels. The button then shows the customer's name.
 - Pick **All customers** to see everything again.
