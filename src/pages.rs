@@ -55,3 +55,68 @@ pub async fn privacy(State(st): State<AppState>) -> AppResult<Response> {
 pub async fn terms(State(st): State<AppState>) -> AppResult<Response> {
     Ok(st.render("terms.html", json!({ "base_url": st.cfg.base_url }))?.into_response())
 }
+
+// ---------- customers ----------
+
+#[derive(serde::Deserialize)]
+pub struct NameForm {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    remove: Option<String>,
+}
+
+fn modal_error(st: &AppState, target: &str, msg: &str) -> AppResult<Response> {
+    let mut res = st.render("form_error.html", json!({ "error": msg }))?.into_response();
+    res.headers_mut().insert("hx-retarget", target.parse().unwrap());
+    res.headers_mut().insert("hx-reswap", "innerHTML".parse().unwrap());
+    Ok(res)
+}
+
+/// "Move / add to customer" for one channel.
+pub async fn customer_form(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
+    let a = accounts::get(&st, id)
+        .await?
+        .ok_or_else(|| crate::app::AppError::new(axum::http::StatusCode::NOT_FOUND, "No such channel"))?;
+    let customers = crate::customers::list(&st).await?;
+    Ok(st.render("customer_form.html", json!({ "a": a, "customers": customers }))?.into_response())
+}
+
+pub async fn customer_save(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    axum::Form(f): axum::Form<NameForm>,
+) -> AppResult<Response> {
+    let a = accounts::get(&st, id)
+        .await?
+        .ok_or_else(|| crate::app::AppError::new(axum::http::StatusCode::NOT_FOUND, "No such channel"))?;
+    let name = if f.remove.is_some() { String::new() } else { crate::customers::clean_name(&f.name) };
+    if name.is_empty() && f.remove.is_none() {
+        return modal_error(&st, "#cust-error", "Type a customer name, or pick one from the list.");
+    }
+    crate::customers::assign(&st, id, &name).await?;
+    Ok(changed(&if name.is_empty() {
+        format!("{} removed from its customer.", a.name)
+    } else {
+        format!("{} moved to {name}.", a.name)
+    }))
+}
+
+pub async fn customer_rename_form(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
+    let c = crate::customers::get(&st, id)
+        .await?
+        .ok_or_else(|| crate::app::AppError::new(axum::http::StatusCode::NOT_FOUND, "No such customer"))?;
+    Ok(st.render("customer_rename.html", json!({ "c": c }))?.into_response())
+}
+
+pub async fn customer_rename(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    axum::Form(f): axum::Form<NameForm>,
+) -> AppResult<Response> {
+    if crate::customers::clean_name(&f.name).is_empty() {
+        return modal_error(&st, "#cust-error", "Give the customer a name.");
+    }
+    crate::customers::rename(&st, id, &f.name).await?;
+    Ok(changed("Customer updated."))
+}

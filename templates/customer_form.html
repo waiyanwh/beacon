@@ -1,0 +1,26 @@
+{% import "icons.html" as i %}
+<div class="overlay" data-modal>
+  <div class="modal-pos" data-backdrop>
+    <div class="modal" style="width:500px">
+      <div class="mtitle">Move / add to customer</div>
+      <button class="mclose" type="button" data-close>{{ i.close() }}</button>
+      <form class="cust-form" hx-post="/accounts/{{ a.id }}/customer" hx-swap="none">
+        <div class="field">
+          <label for="cust-name">Customer for <b>{{ a.name }}</b></label>
+          <input class="input" id="cust-name" name="name" value="{{ a.customer or '' }}" placeholder="Start typing..." autocomplete="off" maxlength="60" autofocus>
+          <div class="hint">Type a new name to create a customer, or pick one below.</div>
+        </div>
+        {% if customers %}
+        <div class="cust-pills">
+          {% for c in customers %}<button type="button" class="cust-pill {% if c.id == a.customer_id %}active{% endif %}" data-cust-pick="{{ c.name }}">{{ c.name }}<span class="n">{{ c.channels }}</span></button>{% endfor %}
+        </div>
+        {% endif %}
+        <div id="cust-error"></div>
+        <div class="cust-actions">
+          <button class="btn primary" type="submit">Save</button>
+          {% if a.customer %}<button class="btn danger-text" type="submit" name="remove" value="1">Remove from customer</button>{% endif %}
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

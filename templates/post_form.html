@@ -1,6 +1,6 @@
 {% import "icons.html" as i %}
 {% import "macros.html" as m %}
-{% set sel = post.targets|map(attribute='account_id')|list if post else ([preselect] if preselect else []) %}
+{% set sel = post.targets|map(attribute='account_id')|list if post else ([preselect] if preselect else (focus or [])) %}
 {% set tmap = {} %}
 <div class="editor-overlay" data-modal data-editor-root>
 <form class="editor" data-editor
@@ -13,16 +13,25 @@
       <div class="scroll">
         <div id="form-error"></div>
 
+        <div class="picks-row">
         <div class="picks" data-picks>
           {% for a in accounts if not a.disabled %}
-          <label class="pick {% if a.status != 'ok' %}reauth{% endif %}" title="{{ a.name }}{% if a.status != 'ok' %} (reconnect needed){% endif %}">
-            <input type="checkbox" name="accounts" value="{{ a.id }}" data-platform="{{ a.platform }}" data-name="{{ a.name }}" data-avatar="{{ a.avatar_url or '' }}"
+          <label class="pick {% if a.status != 'ok' %}reauth{% endif %}" title="{{ a.name }}{% if a.customer %} · {{ a.customer }}{% endif %}{% if a.status != 'ok' %} (reconnect needed){% endif %}">
+            <input type="checkbox" name="accounts" value="{{ a.id }}" data-platform="{{ a.platform }}" data-name="{{ a.name }}" data-avatar="{{ a.avatar_url or '' }}" data-customer="{{ a.customer_id or '' }}"
               {% if a.id in sel %}checked{% endif %} {% if a.status != 'ok' %}disabled{% endif %}>
             {{ m.pic(a) }}{{ m.badge(a.platform) }}
           </label>
           {% else %}
           <div class="muted">No channels connected. Close this and click <b>Add Channel</b>.</div>
           {% endfor %}
+        </div>
+        {% if customers and not editing %}
+        <button type="button" class="cust-select" data-menu="ed-cust-menu" title="Select Customer">{{ i.user() }}</button>
+        <div class="pop-menu cust-menu" id="ed-cust-menu" hidden>
+          <div class="pm-title">Customers</div>
+          {% for c in customers %}<button type="button" class="item" data-pick-customer="{{ c.id }}">{{ c.name }}<span class="n">{{ c.channels }}</span></button>{% endfor %}
+        </div>
+        {% endif %}
         </div>
 
         <div class="tabs" data-tabs>

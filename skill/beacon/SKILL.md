@@ -21,7 +21,7 @@ Beacon is the user's own self-hosted social media scheduler. Its MCP server (too
 
 ## Getting the media in
 
-1. `list_channels` to get channel ids. Skip channels whose status says "needs reconnect" and tell the user to reconnect them in Beacon (Add Channel).
+1. `list_channels` to get channel ids. Skip channels whose status says "needs reconnect" and tell the user to reconnect them in Beacon (Add Channel). Channels can belong to a customer (a brand): when the user names a brand ("post this to Green Fork"), pass `customer` to `create_post` instead of `channel_ids`.
 2. Media:
    - File on the internet → `import_media_from_url`.
    - Local file → `get_upload_url`, then run its curl command with the key from `$BEACON_API_KEY`. If Beacon sits behind a proxy with a body-size limit (Cloudflare allows 100 MB per request) and the upload fails with 413, ask the user to make the file reachable by URL instead.

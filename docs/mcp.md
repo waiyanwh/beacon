@@ -74,7 +74,7 @@ Behind Cloudflare a single upload request is capped at 100 MB. For bigger local 
 
 | Tool | Changes things | What it does |
 |---|:---:|---|
-| `list_channels` | | Connected channels with ids, platform, status (ok / needs reconnect) and whether they're disabled |
+| `list_channels` | | Connected channels with ids, platform, status (ok / needs reconnect), whether they're disabled, and their customer (brand) |
 | `list_media` | | Files in the media library, newest first |
 | `get_media` | | One media item's state: `uploading`, `ready` or `failed` |
 | `import_media_from_url` | ✓ | Download a video or image from an http(s) URL into the library |
@@ -105,6 +105,8 @@ Every tool carries a full JSON schema and description, so agents discover the de
   "tiktok": { "mode": "inbox" }
 }
 ```
+
+Instead of `channel_ids` you can give `"customer": "Green Fork"` to post to every channel of that customer that is ready (not disabled, not waiting for a reconnect).
 
 ## Example prompts
 

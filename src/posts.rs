@@ -185,6 +185,8 @@ pub(crate) async fn load_posts(st: &AppState, from: i64, to: i64, offset: FixedO
 pub struct CalQuery {
     view: Option<String>,
     date: Option<String>,
+    /// A customer id, or "all". Remembered in a cookie.
+    customer: Option<String>,
     toast: Option<String>,
     kind: Option<String>,
 }
@@ -258,7 +260,30 @@ pub async fn calendar(
     let to_ts = |d: NaiveDate| off.from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap()).unwrap().timestamp();
     let from = if view == "list" { now() - 86400 * 2 } else { to_ts(start) };
     let to = to_ts(start + Duration::days(days));
-    let posts = load_posts(&st, from, to, off, None).await?;
+    let mut posts = load_posts(&st, from, to, off, None).await?;
+
+    // Customer focus: only posts that go to at least one of that customer's channels.
+    let accounts = accounts::list(&st).await?;
+    let customers = crate::customers::list(&st).await?;
+    let picked = q.customer.clone().or_else(|| jar.get("customer").map(|c| c.value().to_string()));
+    let current = picked
+        .as_deref()
+        .and_then(|v| v.parse::<i64>().ok())
+        .and_then(|id| customers.iter().find(|c| c.id == id).cloned());
+    if let Some(cu) = &current {
+        let ids: std::collections::HashSet<i64> =
+            accounts.iter().filter(|a| a.customer_id == Some(cu.id)).map(|a| a.id).collect();
+        posts.retain(|p| p.targets.iter().any(|t| ids.contains(&t.account_id)));
+    }
+    // Sidebar: channels without a customer first, then one group per customer (list() sorts them).
+    let mut groups: Vec<serde_json::Value> = vec![];
+    for a in &accounts {
+        let key = a.customer_id;
+        if groups.last().is_none_or(|g| g["id"].as_i64() != key) {
+            groups.push(json!({ "id": key, "name": a.customer, "accounts": [] }));
+        }
+        groups.last_mut().unwrap()["accounts"].as_array_mut().unwrap().push(json!(a));
+    }
 
     let mut cols = vec![];
     if view != "list" {
@@ -290,7 +315,6 @@ pub async fn calendar(
         }
     }
 
-    let accounts = accounts::list(&st).await?;
     let local_now = Utc::now().with_timezone(&off);
     let drafts = posts.iter().filter(|p| p.scheduled_at.is_none()).count();
     let ctx = json!({
@@ -305,6 +329,9 @@ pub async fn calendar(
         "posts": posts,
         "drafts": drafts,
         "accounts": accounts,
+        "groups": groups,
+        "customers": customers,
+        "customer": current,
         "now_hour": chrono::Timelike::hour(&local_now),
         "now_pct": chrono::Timelike::minute(&local_now) as f64 / 60.0 * 100.0,
         "now_label": local_now.format("%-I:%M %p").to_string(),
@@ -324,6 +351,13 @@ pub async fn calendar(
         res.headers_mut().append(
             axum::http::header::SET_COOKIE,
             format!("view={view}; Path=/; Max-Age=31536000; SameSite=Lax").parse().unwrap(),
+        );
+    }
+    if q.customer.is_some() {
+        let v = current.as_ref().map(|c| c.id.to_string()).unwrap_or_else(|| "all".into());
+        res.headers_mut().append(
+            axum::http::header::SET_COOKIE,
+            format!("customer={v}; Path=/; Max-Age=31536000; SameSite=Lax").parse().unwrap(),
         );
     }
     Ok(res)
@@ -370,10 +404,20 @@ pub async fn new_form(State(st): State<AppState>, jar: CookieJar, Query(q): Quer
             off.from_local_datetime(&n.date_naive().and_hms_opt(chrono::Timelike::hour(&n), 0, 0).unwrap()).unwrap().timestamp()
         });
     let at_local = off.timestamp_opt(at, 0).unwrap().format("%Y-%m-%dT%H:%M").to_string();
+    // With the calendar focused on one customer, a new post starts with that customer's channels.
+    let customers = crate::customers::list(&st).await?;
+    let focus: Vec<i64> = match (q.channel, q.from, jar.get("customer").and_then(|c| c.value().parse::<i64>().ok())) {
+        (None, None, Some(cid)) => accounts
+            .iter()
+            .filter(|a| a.customer_id == Some(cid) && !a.disabled && a.status == "ok")
+            .map(|a| a.id)
+            .collect(),
+        _ => vec![],
+    };
     Ok(st
         .render(
             "post_form.html",
-            json!({ "accounts": accounts, "post": post, "duplicate": q.from.is_some(), "preselect": q.channel, "tiktok_direct": st.cfg.tiktok_direct_post, "fb_presets": crate::platform::facebook::PRESETS, "at_local": at_local, "tz": off.local_minus_utc() / 60 }),
+            json!({ "accounts": accounts, "customers": customers, "focus": focus, "post": post, "duplicate": q.from.is_some(), "preselect": q.channel, "tiktok_direct": st.cfg.tiktok_direct_post, "fb_presets": crate::platform::facebook::PRESETS, "at_local": at_local, "tz": off.local_minus_utc() / 60 }),
         )?
         .into_response())
 }

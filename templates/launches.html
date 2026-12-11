@@ -14,26 +14,42 @@
   </div>
   {% if accounts %}
   <div class="ch-list">
-    {% for a in accounts %}
-    <div class="ch-row {% if a.disabled %}disabled{% endif %}" title="{{ a.name }}{% if a.status != 'ok' %} — {{ a.status_detail or 'Reconnect needed' }}{% endif %}">
-      <div class="bar"></div>
-      {% if a.status != 'ok' %}
-      <a class="ch-avatar" href="/oauth/{{ a.platform }}/start" title="Channel disconnected, click to reconnect">
-        {{ m.pic(a, 'pic') }}<span class="ch-reauth"></span><span class="ch-reauth-dot">!</span>{{ m.badge(a.platform, 'badge-img') if a.platform != 'youtube' else m.badge('youtube', 'badge-yt') }}
-      </a>
-      {% else %}
-      <div class="ch-avatar">{{ m.pic(a, 'pic') }}{% if a.platform == 'youtube' %}<img class="badge-yt" src="/assets/img/youtube.svg" alt="">{% else %}<img class="badge-img" src="/assets/img/{{ a.platform }}.png" alt="">{% endif %}</div>
-      {% endif %}
-      {% set soon = a.refresh_expires_at and a.refresh_expires_at < now_ts + 7 * 86400 %}
-      <div class="ch-name">{{ a.name }}{% if soon and a.status == 'ok' %}<div class="small" style="color:var(--warn)" title="Reconnect before it expires so posts keep working">Login expires <span data-ts-rel="{{ a.refresh_expires_at }}">soon</span> · <a href="/oauth/{{ a.platform }}/start" style="text-decoration:underline">reconnect</a></div>{% endif %}</div>
-      <button class="ch-dots" type="button" data-menu="ch-menu-{{ a.id }}">{{ i.dots() }}</button>
-      <div class="pop-menu" id="ch-menu-{{ a.id }}" hidden>
-        {% if not a.disabled and a.status == 'ok' %}
-        <button class="item" hx-get="/posts/new?channel={{ a.id }}" hx-target="#modal-root">{{ i.plus() }} Create a new post</button>
-        {% endif %}
-        <a class="item" href="/oauth/{{ a.platform }}/start">{{ i.refresh() }} Reconnect channel</a>
-        <button class="item" hx-post="/accounts/{{ a.id }}/toggle" hx-swap="none">{{ i.settings() }} {{ 'Enable channel' if a.disabled else 'Disable channel' }}</button>
-        <button class="item danger" hx-post="/accounts/{{ a.id }}/delete" hx-swap="none" data-confirm-yes="Yes, remove it!" hx-confirm="Remove {{ a.name }}? Posts for this channel are removed from Beacon (nothing is deleted on {{ a.platform }}).">{{ i.trash_sm() }} Remove</button>
+    {% for g in groups %}
+    {% if g.name %}
+    <div class="ch-group" data-group="{{ g.id }}">
+      <div class="ch-ghead">
+        <button type="button" class="ch-gtoggle" data-group-toggle aria-expanded="true">{{ i.chev_down() }}<span>{{ g.name }}</span></button>
+        <button type="button" class="ch-gedit" title="Edit customer name" hx-get="/customers/{{ g.id }}/rename" hx-target="#modal-root">{{ i.edit() }}</button>
+      </div>
+      <div class="ch-gbody">
+    {% else %}
+    <div class="ch-group ungrouped">
+      <div class="ch-gbody">
+    {% endif %}
+    {% for a in g.accounts %}
+        <div class="ch-row {% if a.disabled %}disabled{% endif %}" title="{{ a.name }}{% if a.status != 'ok' %} — {{ a.status_detail or 'Reconnect needed' }}{% endif %}">
+          <div class="bar"></div>
+          {% if a.status != 'ok' %}
+          <a class="ch-avatar" href="/oauth/{{ a.platform }}/start" title="Channel disconnected, click to reconnect">
+            {{ m.pic(a, 'pic') }}<span class="ch-reauth"></span><span class="ch-reauth-dot">!</span>{{ m.badge(a.platform, 'badge-img') if a.platform != 'youtube' else m.badge('youtube', 'badge-yt') }}
+          </a>
+          {% else %}
+          <div class="ch-avatar">{{ m.pic(a, 'pic') }}{% if a.platform == 'youtube' %}<img class="badge-yt" src="/assets/img/youtube.svg" alt="">{% else %}<img class="badge-img" src="/assets/img/{{ a.platform }}.png" alt="">{% endif %}</div>
+          {% endif %}
+          {% set soon = a.refresh_expires_at and a.refresh_expires_at < now_ts + 7 * 86400 %}
+          <div class="ch-name">{{ a.name }}{% if soon and a.status == 'ok' %}<div class="small" style="color:var(--warn)" title="Reconnect before it expires so posts keep working">Login expires <span data-ts-rel="{{ a.refresh_expires_at }}">soon</span> · <a href="/oauth/{{ a.platform }}/start" style="text-decoration:underline">reconnect</a></div>{% endif %}</div>
+          <button class="ch-dots" type="button" data-menu="ch-menu-{{ a.id }}">{{ i.dots() }}</button>
+          <div class="pop-menu" id="ch-menu-{{ a.id }}" hidden>
+            {% if not a.disabled and a.status == 'ok' %}
+            <button class="item" hx-get="/posts/new?channel={{ a.id }}" hx-target="#modal-root">{{ i.plus() }} Create a new post</button>
+            {% endif %}
+            <button class="item" hx-get="/accounts/{{ a.id }}/customer" hx-target="#modal-root">{{ i.user_add() }} Move / add to customer</button>
+            <a class="item" href="/oauth/{{ a.platform }}/start">{{ i.refresh() }} Reconnect channel</a>
+            <button class="item" hx-post="/accounts/{{ a.id }}/toggle" hx-swap="none">{{ i.settings() }} {{ 'Enable channel' if a.disabled else 'Disable channel' }}</button>
+            <button class="item danger" hx-post="/accounts/{{ a.id }}/delete" hx-swap="none" data-confirm-yes="Yes, remove it!" hx-confirm="Remove {{ a.name }}? Posts for this channel are removed from Beacon (nothing is deleted on {{ a.platform }}).">{{ i.trash_sm() }} Remove</button>
+          </div>
+        </div>
+    {% endfor %}
       </div>
     </div>
     {% endfor %}

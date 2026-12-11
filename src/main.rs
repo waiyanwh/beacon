@@ -5,6 +5,7 @@ mod app;
 mod auth;
 mod config;
 mod crypto;
+mod customers;
 mod db;
 mod mcp;
 mod media;
@@ -102,6 +103,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/channels/add", get(pages::add_channel))
         .route("/accounts/{id}/toggle", post(pages::account_toggle))
         .route("/accounts/{id}/delete", post(pages::account_delete))
+        .route("/accounts/{id}/customer", get(pages::customer_form).post(pages::customer_save))
+        .route("/customers/{id}/rename", get(pages::customer_rename_form).post(pages::customer_rename))
         .route("/settings", get(pages::settings))
         .route("/agent", get(api::page))
         .route("/agent/skill.md", get(api::skill))

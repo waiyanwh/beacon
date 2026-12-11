@@ -236,6 +236,24 @@
       return;
     }
 
+    // Customers: pick an existing name in the "Move / add to customer" window.
+    const cp = e.target.closest("[data-cust-pick]");
+    if (cp) {
+      const inp = $("#cust-name");
+      if (inp) { inp.value = cp.dataset.custPick; inp.focus(); }
+      $$("[data-cust-pick]").forEach((b) => b.classList.toggle("active", b === cp));
+      return;
+    }
+    // Customers: collapse or expand a channel group (remembered per browser).
+    const gt = e.target.closest("[data-group-toggle]");
+    if (gt) {
+      const g = gt.closest("[data-group]");
+      const closed = g.classList.toggle("collapsed");
+      gt.setAttribute("aria-expanded", String(!closed));
+      try { localStorage.setItem(`beacon.group.${g.dataset.group}`, closed ? "closed" : "open"); } catch {}
+      return;
+    }
+
     const copy = e.target.closest("[data-copy]");
     if (copy) {
       const text = copy.getAttribute("data-copy");
@@ -311,7 +329,8 @@
     const clientText = ["data-iso", "data-ts", "data-ts-rel", "data-num", "data-spark", "data-clock", "data-tzname"];
     const cb = Idiomorph.defaults.callbacks;
     // Flags our own scripts set on elements are not in the server's HTML: keep them.
-    cb.beforeAttributeUpdated = (name, node, type) => !(type === "remove" && keepAttrs.has(name));
+    cb.beforeAttributeUpdated = (name, node, type) =>
+      !(type === "remove" && keepAttrs.has(name)) && !(name === "hidden" && node.classList?.contains("pop-menu"));
     // Text the browser formats (relative times, numbers, sparklines): leave it alone
     // unless the underlying value changed, so it never blanks out between polls.
     cb.beforeNodeMorphed = (oldNode, newNode) => {
@@ -627,6 +646,21 @@
 
     // channel picks
     picks().forEach((p) => p.addEventListener("change", () => { markDirty(); sync(); }));
+    // "Select Customer": pick exactly that customer's channels (as Postiz does).
+    form.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pick-customer]");
+      if (!b) return;
+      const cid = b.dataset.pickCustomer;
+      let n = 0;
+      picks().forEach((p) => {
+        const want = p.dataset.customer === cid && !p.disabled;
+        if (want) n++;
+        if (p.checked !== want) p.checked = want;
+      });
+      markDirty(); sync();
+      const name = b.firstChild.textContent.trim();
+      toast(n ? `${name}: ${n} channel${n === 1 ? "" : "s"} selected.` : `${name} has no channels ready to post.`, n ? "ok" : "error");
+    });
     tabs.forEach((t) => t.addEventListener("click", () => setTab(t.dataset.tab)));
     // per-channel customise / back to global
     form.addEventListener("click", (e) => {
@@ -812,6 +846,12 @@
     if (f && !f.dataset.init) { f.dataset.init = "1"; initEditor(f); }
     $$("[data-datepicker]", root).forEach((w) => { if (!w.dataset.init) { w.dataset.init = "1"; initDatePicker(w); } });
     $$("[data-tags]", root).forEach((w) => { if (!w.dataset.init) { w.dataset.init = "1"; initTagInput(w); } });
+    $$("[data-group]", root).forEach((g) => {
+      let closed = false;
+      try { closed = localStorage.getItem(`beacon.group.${g.dataset.group}`) === "closed"; } catch {}
+      g.classList.toggle("collapsed", closed);
+      $("[data-group-toggle]", g)?.setAttribute("aria-expanded", String(!closed));
+    });
     const mp = root.matches?.("[data-media-page]") ? root : $("[data-media-page]", root);
     if (mp && !mp.dataset.init) { mp.dataset.init = "1"; initMediaPage(mp); bindSearch(mp); }
     const wk = root.matches?.(".week") ? root : $(".week", root);

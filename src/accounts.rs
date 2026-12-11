@@ -19,9 +19,12 @@ pub struct Account {
     pub status_detail: Option<String>,
     pub disabled: bool,
     pub meta: serde_json::Value,
+    pub customer_id: Option<i64>,
+    pub customer: Option<String>,
 }
 
-const COLS: &str = "id,platform,external_id,name,username,avatar_url,expires_at,refresh_expires_at,status,status_detail,disabled,meta_json";
+const COLS: &str = "a.id,a.platform,a.external_id,a.name,a.username,a.avatar_url,a.expires_at,a.refresh_expires_at,a.status,a.status_detail,a.disabled,a.meta_json,a.customer_id,cu.name";
+const FROM: &str = "accounts a LEFT JOIN customers cu ON cu.id=a.customer_id";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -37,6 +40,8 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Account> {
         status_detail: r.get(9)?,
         disabled: r.get::<_, i64>(10)? != 0,
         meta: serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or_default(),
+        customer_id: r.get(12)?,
+        customer: r.get(13)?,
     })
 }
 
@@ -44,7 +49,8 @@ pub async fn list(st: &AppState) -> Result<Vec<Account>> {
     st.db
         .call(|c| {
             let mut s = c.prepare(&format!(
-                "SELECT {COLS} FROM accounts ORDER BY CASE platform WHEN 'youtube' THEN 0 WHEN 'facebook' THEN 1 ELSE 2 END, name COLLATE NOCASE"
+                "SELECT {COLS} FROM {FROM} ORDER BY cu.name IS NOT NULL, cu.name COLLATE NOCASE,
+                   CASE a.platform WHEN 'youtube' THEN 0 WHEN 'facebook' THEN 1 ELSE 2 END, a.name COLLATE NOCASE"
             ))?;
             let v = s.query_map([], row)?.collect::<Result<Vec<_>, _>>()?;
             Ok(v)
@@ -54,7 +60,7 @@ pub async fn list(st: &AppState) -> Result<Vec<Account>> {
 
 pub async fn get(st: &AppState, id: i64) -> Result<Option<Account>> {
     st.db
-        .call(move |c| Ok(c.query_row(&format!("SELECT {COLS} FROM accounts WHERE id=?1"), [id], row).optional()?))
+        .call(move |c| Ok(c.query_row(&format!("SELECT {COLS} FROM {FROM} WHERE a.id=?1"), [id], row).optional()?))
         .await
 }
 

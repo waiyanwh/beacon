@@ -93,7 +93,7 @@ pub fn tools() -> Value {
         {
             "name": "list_channels",
             "title": "List channels",
-            "description": "Connected YouTube channels, Facebook Pages and TikTok accounts with their ids, status (ok / needs reconnect) and whether they are disabled.",
+            "description": "Connected YouTube channels, Facebook Pages and TikTok accounts with their ids, status (ok / needs reconnect), whether they are disabled, and the customer (brand) each belongs to, if any.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": true }
         },
@@ -134,8 +134,9 @@ pub fn tools() -> Value {
             "name": "create_post",
             "title": "Create post",
             "description": "Create a post for one or more channels: publish now, schedule, or save as draft. YouTube and TikTok need a video; Facebook also takes a photo or text only. Same checks as the editor; errors explain what to fix.",
-            "inputSchema": { "type": "object", "required": ["channel_ids", "when"], "properties": {
+            "inputSchema": { "type": "object", "required": ["when"], "properties": {
                 "channel_ids": id_arr,
+                "customer": { "type": "string", "description": "Instead of channel_ids: post to every ready channel of this customer (brand), by name as list_channels shows it" },
                 "when": { "type": "string", "description": "\"now\", \"draft\", or an ISO 8601 time with offset like 2026-12-24T19:00:00+02:00" },
                 "text": { "type": "string", "description": "Caption / description / post text" },
                 "title": { "type": "string", "description": "YouTube title (max 100) and Facebook video title" },
@@ -245,6 +246,33 @@ fn s(v: &Value, k: &str) -> Option<String> {
         Value::Number(n) => Some(n.to_string()),
         _ => None,
     })
+}
+
+/// create_post may name a customer instead of channel ids: expand it to that customer's
+/// channels that can post right now.
+async fn with_customer_channels(st: &AppState, a: &Value) -> anyhow::Result<Value> {
+    let Some(name) = s(a, "customer").filter(|n| !n.trim().is_empty()) else {
+        return Ok(a.clone());
+    };
+    let given = a["channel_ids"].as_array().is_some_and(|v| !v.is_empty());
+    anyhow::ensure!(!given, "Give channel_ids or customer, not both.");
+    let cu = crate::customers::find(st, &name)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("No customer named \"{name}\". list_channels shows each channel's customer."))?;
+    let ids: Vec<i64> = crate::accounts::list(st)
+        .await?
+        .iter()
+        .filter(|c| c.customer_id == Some(cu.id) && !c.disabled && c.status == "ok")
+        .map(|c| c.id)
+        .collect();
+    anyhow::ensure!(
+        !ids.is_empty(),
+        "Customer \"{}\" has no channels ready to post (all disabled or need reconnecting).",
+        cu.name
+    );
+    let mut out = a.clone();
+    out["channel_ids"] = json!(ids);
+    Ok(out)
 }
 
 /// Translate MCP arguments into the editor's form fields, so validation is identical.
@@ -374,6 +402,7 @@ async fn call(st: &AppState, name: &str, a: &Value) -> anyhow::Result<Value> {
                 "channel_id": c.id, "platform": c.platform, "name": c.name, "username": c.username,
                 "status": if c.status == "ok" { "ok".to_string() } else { format!("needs reconnect: {}", c.status_detail.clone().unwrap_or_default()) },
                 "disabled": c.disabled,
+                "customer": c.customer,
             })).collect::<Vec<_>>() }))
         }
         "list_media" => {
@@ -404,6 +433,7 @@ async fn call(st: &AppState, name: &str, a: &Value) -> anyhow::Result<Value> {
             }))
         }
         "create_post" => {
+            let a = &with_customer_channels(st, a).await?;
             let f = to_form(a)?;
             let d = crate::posts::parse_form(st, &f).await.map_err(|e| anyhow::anyhow!(e))?;
             let action = d.action.clone();

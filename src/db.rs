@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_init.sql"), include_str!("../migrations/002_api_metrics.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_init.sql"), include_str!("../migrations/002_api_metrics.sql"),
+    include_str!("../migrations/003_customers.sql"),
+];
 
 /// One SQLite connection shared behind a mutex. Single user, so this is plenty;
 /// every call runs on the blocking pool so the async runtime never stalls.
