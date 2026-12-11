@@ -7,7 +7,7 @@
       <div class="mtitle">{{ post.title or (post.media.filename if post.media else 'Post') }}</div>
       <button class="mclose" type="button" data-close>{{ i.close() }}</button>
       <div style="display:flex;gap:16px;align-items:flex-start">
-        {% if post.media and post.media.has_thumb %}<img src="/media/{{ post.media.id }}/thumb" style="width:180px;border-radius:8px" alt="">{% endif %}
+        {% if post.thumbnail %}<img src="/media/{{ post.thumbnail.id }}/thumb" style="width:180px;border-radius:8px" alt="">{% elif post.media and post.media.has_thumb %}<img src="/media/{{ post.media.id }}/thumb" style="width:180px;border-radius:8px" alt="">{% endif %}
         <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
           <div class="muted">{% if post.scheduled_at %}{{ post.local_date }} at {{ post.local_time }}{% else %}Draft (no time){% endif %}</div>
           {% if post.media %}<div class="small muted">{{ post.media.filename }} · {{ post.media.size|filesize }}{% if post.media.duration %} · {{ post.media.duration|duration }}{% endif %}</div>{% endif %}

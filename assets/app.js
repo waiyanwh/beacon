@@ -473,13 +473,18 @@
       }
       return g;
     }
-    function videoEl() {
+    function videoEl(platform) {
       const card = $('[data-card="video"]', form);
       if (!card) return null;
       const image = card.dataset.kind === "image";
+      // Cover shown before playback: the custom thumbnail (YouTube is the only platform
+      // that receives it), else the frame Beacon grabbed from the video.
+      const custom = $('[data-card="thumb"]', form);
+      const poster = platform === "youtube" && custom ? `/media/${custom.dataset.id}/file`
+        : $("img", card) ? `/media/${card.dataset.id}/thumb` : undefined;
       const v = image
         ? el("img", { src: `/media/${card.dataset.id}/file`, alt: "" })
-        : el("video", { src: `/media/${card.dataset.id}/file`, controls: true, preload: "metadata", playsinline: true });
+        : el("video", { src: `/media/${card.dataset.id}/file`, poster, controls: true, preload: "metadata", playsinline: true });
       const vertical = +card.dataset.h > +card.dataset.w;
       return { v, vertical, image };
     }
@@ -516,7 +521,7 @@
     }
     function previewFor(p) {
       const t = textFor(current === "global" ? null : p.value);
-      const vid = videoEl();
+      const vid = videoEl(p.dataset.platform);
       if (p.dataset.platform === "youtube") {
         const privacy = $("[data-yt-privacy]", form)?.value || "public";
         const frame = el("div", { class: `frame ${vid?.vertical ? "vertical" : ""}` }, vid ? vid.v : el("span", { class: "muted", text: "No video yet" }));
