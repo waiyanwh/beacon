@@ -16,18 +16,18 @@
   <div class="ch-list">
     {% for g in groups %}
     {% if g.name %}
-    <div class="ch-group" data-group="{{ g.id }}">
+    <div class="ch-group" data-group="{{ g.id }}" data-drop-customer="{{ g.name }}">
       <div class="ch-ghead">
         <button type="button" class="ch-gtoggle" data-group-toggle aria-expanded="true">{{ i.chev_down() }}<span>{{ g.name }}</span></button>
         <button type="button" class="ch-gedit" title="Edit customer name" hx-get="/customers/{{ g.id }}/rename" hx-target="#modal-root">{{ i.edit() }}</button>
       </div>
       <div class="ch-gbody">
     {% else %}
-    <div class="ch-group ungrouped">
+    <div class="ch-group ungrouped" data-drop-customer="">
       <div class="ch-gbody">
     {% endif %}
     {% for a in g.accounts %}
-        <div class="ch-row {% if a.disabled %}disabled{% endif %}" title="{{ a.name }}{% if a.status != 'ok' %} — {{ a.status_detail or 'Reconnect needed' }}{% endif %}">
+        <div class="ch-row {% if a.disabled %}disabled{% endif %}" data-channel="{{ a.id }}" {% if customers %}draggable="true"{% endif %} title="{{ a.name }}{% if a.status != 'ok' %} — {{ a.status_detail or 'Reconnect needed' }}{% endif %}">
           <div class="bar"></div>
           {% if a.status != 'ok' %}
           <a class="ch-avatar" href="/oauth/{{ a.platform }}/start" title="Channel disconnected, click to reconnect">
@@ -53,6 +53,9 @@
       </div>
     </div>
     {% endfor %}
+    {% if customers and groups and groups[0].name %}
+    <div class="ch-drop-none" data-drop-customer="">Drop here to remove from its customer</div>
+    {% endif %}
   </div>
   {% else %}
   <div class="ch-empty">

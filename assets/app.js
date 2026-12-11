@@ -779,6 +779,50 @@
     b.textContent = open ? "- Show less" : "+ Show more (" + b.dataset.showmore + ")";
   });
 
+  // ---------- drag a channel onto another customer's group (as in Postiz) ----------
+  let dragRow = null;
+  const dropZone = (e) => (dragRow ? e.target.closest?.("#channels [data-drop-customer]") : null);
+  const clearDrop = () => $$("#channels .drop-target").forEach((z) => z.classList.remove("drop-target"));
+  document.addEventListener("dragstart", (e) => {
+    const row = e.target.closest?.('#channels .ch-row[draggable="true"]');
+    if (!row) return;
+    dragRow = row;
+    e.dataTransfer.setData("text/beacon-channel", row.dataset.channel);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setDragImage(row, 24, 26);
+    $$(".pop-menu").forEach((m) => (m.hidden = true));
+    setTimeout(() => { row.classList.add("dragging"); document.body.classList.add("ch-dragging"); }, 0);
+  });
+  document.addEventListener("dragend", () => {
+    if (!dragRow) return;
+    dragRow.classList.remove("dragging");
+    document.body.classList.remove("ch-dragging");
+    clearDrop();
+    dragRow = null;
+  });
+  document.addEventListener("dragover", (e) => {
+    const zone = dropZone(e);
+    if (!zone) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const home = dragRow.closest("[data-drop-customer]");
+    $$("#channels .drop-target").forEach((z) => z !== zone && z.classList.remove("drop-target"));
+    zone.classList.toggle("drop-target", zone !== home && zone.dataset.dropCustomer !== home?.dataset.dropCustomer);
+  });
+  document.addEventListener("drop", (e) => {
+    const zone = dropZone(e);
+    if (!zone) return;
+    e.preventDefault();
+    const row = dragRow;
+    const home = row.closest("[data-drop-customer]");
+    const name = zone.dataset.dropCustomer;
+    clearDrop();
+    if (zone === home || name === home?.dataset.dropCustomer) return;
+    // Show it in place right away; the page reloads once the server confirms.
+    $(".ch-gbody", zone)?.append(row);
+    htmx.ajax("POST", `/accounts/${row.dataset.channel}/customer`, { values: name ? { name } : { remove: "1" }, swap: "none" });
+  });
+
   // ---------- drag a chip to another slot to reschedule ----------
   document.addEventListener("dragstart", (e) => {
     const chip = e.target.closest?.('.chip[draggable="true"]');
