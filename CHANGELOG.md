@@ -10,6 +10,8 @@ All notable changes to Beacon. Versions follow [semantic versioning](https://sem
 
 ### Fixed
 
+- **Post details window that couldn't be closed.** When a post failed or published while the calendar was open, the calendar's live refresh reused the chip's body as its header, and that element kept opening the post: the details window appeared inside the chip and came back on every click (Close, Delete, anything). The refresh now re-wires changed elements, and chips keep the same structure in every state.
+- **Posts stuck in "Uploading" can be cancelled or deleted.** A post waiting on a channel reconnect (or on a later retry) refused both; it can now be cancelled or deleted. Posts that are actually uploading are still protected.
 - **Facebook video "There was a problem with uploading your video" (6000/1363019).** When Facebook refuses the uploaded file handle, Beacon now uploads the video again with the Page's chunked upload and publishes that, instead of failing.
 
 ## 0.2.1 (2026-12-11)

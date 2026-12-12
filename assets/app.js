@@ -333,12 +333,22 @@
       !(type === "remove" && keepAttrs.has(name)) && !(name === "hidden" && node.classList?.contains("pop-menu"));
     // Text the browser formats (relative times, numbers, sparklines): leave it alone
     // unless the underlying value changed, so it never blanks out between polls.
+    // A morph can turn one element into another (a chip's body into its head). htmx keeps
+    // the old element's listeners until it is processed again, so the morphed element went on
+    // firing the old request (a details window opening inside the chip, again on every click).
+    // Re-process any element whose hx-* attributes the morph changed.
+    const hxSig = (n) => [...n.attributes].filter((a) => a.name.startsWith("hx-")).map((a) => `${a.name}=${a.value}`).sort().join("\n");
+    const stale = new WeakSet();
     cb.beforeNodeMorphed = (oldNode, newNode) => {
       if (oldNode.nodeType !== 1 || newNode.nodeType !== 1) return true;
       for (const a of clientText) {
         if (oldNode.hasAttribute(a)) return oldNode.getAttribute(a) !== newNode.getAttribute(a);
       }
+      if (oldNode["htmx-internal-data"] && hxSig(oldNode) !== hxSig(newNode)) stale.add(oldNode);
       return true;
+    };
+    cb.afterNodeMorphed = (node) => {
+      if (node.nodeType === 1 && stale.has(node)) { stale.delete(node); htmx.process(node); }
     };
   }
 

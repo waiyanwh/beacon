@@ -41,7 +41,13 @@ pub struct TargetView {
     pub caption: Option<String>,
     pub settings: serde_json::Value,
     pub has_session: bool,
+    /// In an active state, but the worker won't touch it now: the account needs reconnecting,
+    /// or an upload is waiting for a later retry. Safe to cancel or delete.
+    pub idle: bool,
 }
+
+/// SQL for `TargetView::idle` (needs `t` = post_targets, `a` = accounts, ?NOW bound to now()).
+pub(crate) const IDLE_SQL: &str = "(t.state IN ('uploading','publishing','processing') AND (a.status <> 'ok' OR (t.state='uploading' AND COALESCE(t.next_retry_at,0) > ?NOW + 5)))";
 
 #[derive(Serialize, Clone, Debug)]
 pub struct PostView {
@@ -109,9 +115,10 @@ pub(crate) async fn load_posts(st: &AppState, from: i64, to: i64, offset: FixedO
                 let mut s = c.prepare(&format!(
                     "SELECT t.id, t.post_id, t.account_id, a.name, a.platform, a.avatar_url, t.state, t.run_at, t.next_retry_at,
                             t.attempt, t.progress_bytes, t.external_url, t.last_error, t.published_at, t.title, t.caption,
-                            t.settings_json, t.session_json IS NOT NULL
+                            t.settings_json, t.session_json IS NOT NULL, {}
                      FROM post_targets t JOIN accounts a ON a.id=t.account_id
                      WHERE t.post_id IN ({}) ORDER BY t.id",
+                    IDLE_SQL.replace("?NOW", &now().to_string()),
                     ids.join(",")
                 ))?;
                 let rows = s.query_map([], |r| {
@@ -135,6 +142,7 @@ pub(crate) async fn load_posts(st: &AppState, from: i64, to: i64, offset: FixedO
                             caption: r.get(15)?,
                             settings: serde_json::from_str(&r.get::<_, String>(16)?).unwrap_or_default(),
                             has_session: r.get(17)?,
+                            idle: r.get(18)?,
                         },
                     ))
                 })?;
@@ -733,8 +741,12 @@ pub async fn delete(State(st): State<AppState>, Path(id): Path<i64>) -> AppResul
         .db
         .call(move |c| {
             let busy: i64 = c.query_row(
-                "SELECT COUNT(*) FROM post_targets WHERE post_id=?1 AND state IN ('uploading','publishing','processing')",
-                [id],
+                &format!(
+                    "SELECT COUNT(*) FROM post_targets t JOIN accounts a ON a.id=t.account_id
+                     WHERE t.post_id=?1 AND t.state IN ('uploading','publishing','processing') AND NOT {}",
+                    IDLE_SQL.replace("?NOW", "?2")
+                ),
+                rusqlite::params![id, now()],
                 |r| r.get(0),
             )?;
             if busy > 0 {
@@ -772,7 +784,11 @@ pub async fn cancel(State(st): State<AppState>, Path(id): Path<i64>) -> AppResul
     st.db
         .call(move |c| {
             c.execute(
-                "UPDATE post_targets SET state='canceled', updated_at=?2 WHERE id=?1 AND state IN ('scheduled','draft','failed','unknown')",
+                &format!(
+                    "UPDATE post_targets SET state='canceled', next_retry_at=NULL, updated_at=?2 WHERE id=?1 AND (state IN ('scheduled','draft','failed','unknown')
+                       OR id IN (SELECT t.id FROM post_targets t JOIN accounts a ON a.id=t.account_id WHERE t.id=?1 AND {}))",
+                    IDLE_SQL.replace("?NOW", "?2")
+                ),
                 rusqlite::params![id, now()],
             )?;
             Ok(())

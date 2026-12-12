@@ -2,11 +2,14 @@
 {% import "macros.html" as m %}{% import "icons.html" as i %}
 {% set past = p.scheduled_at and p.scheduled_at < now_ts and p.status in ['scheduled', 'draft'] %}
 <div class="chip {{ p.status }} {% if past %}past{% endif %}" draggable="{{ 'true' if p.editable else 'false' }}" data-post="{{ p.id }}" data-at="{{ p.scheduled_at or '' }}">
-  {% if p.status == 'error' %}<div class="state-badge" title="{% for t in p.targets if t.state in ['failed','unknown'] %}{{ t.account_name }}: {{ (t.last_error or '')[:200] }}
-{% endfor %}">!</div>
-  {% elif p.status == 'published' %}<div class="state-badge">✓</div>
-  {% elif p.status == 'inbox' %}<div class="state-badge" title="Waiting in the TikTok inbox">↗</div>{% endif %}
+  {# The badge sits inside .head so a chip always has the same two children (head, body):
+     the live refresh morphs by position, and a badge appearing in front of them made the old
+     .body (with its click handler) become the new .head. #}
   <div class="head">
+    {% if p.status == 'error' %}<div class="state-badge" title="{% for t in p.targets if t.state in ['failed','unknown'] %}{{ t.account_name }}: {{ (t.last_error or '')[:200] }}
+{% endfor %}">!</div>
+    {% elif p.status == 'published' %}<div class="state-badge">✓</div>
+    {% elif p.status == 'inbox' %}<div class="state-badge" title="Waiting in the TikTok inbox">↗</div>{% endif %}
     <span class="label">{% if p.status == 'running' %}Uploading…{% elif p.status == 'error' %}Needs attention{% elif p.status == 'published' %}Published{% elif p.status == 'inbox' %}Finish in TikTok{% elif p.status == 'draft' %}Draft{% else %}{{ p.local_time }}{% endif %}</span>
     <span class="acts">
       <button type="button" title="Details" hx-get="/posts/{{ p.id }}" hx-target="#modal-root">{{ i.eye() }}</button>

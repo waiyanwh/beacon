@@ -35,7 +35,7 @@
             {% if t.state in ['failed','unknown','canceled'] %}<button class="btn primary sm" hx-post="/targets/{{ t.id }}/retry" hx-swap="none">{{ 'Resume' if t.has_session else 'Retry' }}</button>{% endif %}
             {% if t.state in ['uploading','processing'] and t.next_retry_at %}<button class="btn primary sm" hx-post="/targets/{{ t.id }}/retry" hx-swap="none">Try now</button>{% endif %}
             {% if t.state in ['unknown','inbox_sent','failed'] %}<button class="btn simple sm" hx-post="/targets/{{ t.id }}/done" hx-swap="none" title="Use this if you checked and it did go out">Mark published</button>{% endif %}
-            {% if t.state in ['scheduled','draft','failed','unknown'] %}<button class="btn danger-text sm" hx-post="/targets/{{ t.id }}/cancel" hx-swap="none" data-confirm-yes="Yes, cancel it!" hx-confirm="Cancel posting to {{ t.account_name }}?">Cancel</button>{% endif %}
+            {% if t.state in ['scheduled','draft','failed','unknown'] or t.idle %}<button class="btn danger-text sm" hx-post="/targets/{{ t.id }}/cancel" hx-swap="none" data-confirm-yes="Yes, cancel it!" hx-confirm="Cancel posting to {{ t.account_name }}?">Cancel</button>{% endif %}
           </div>
         </div>
         {% else %}
@@ -45,8 +45,8 @@
       <div style="display:flex;gap:8px;justify-content:flex-end">
         <button class="btn danger-text" hx-post="/posts/{{ post.id }}/delete" hx-swap="none" hx-confirm="Delete this post from Beacon? Anything already published stays online.">{{ i.trash() }}<span>Delete</span></button>
         <div style="flex:1"></div>
-        <button class="btn simple" hx-get="/posts/new?from={{ post.id }}" hx-target="#modal-root">{{ i.duplicate() }}<span>Duplicate</span></button>
-        {% if post.editable %}<button class="btn primary" hx-get="/posts/{{ post.id }}/edit" hx-target="#modal-root"><span>Edit</span></button>{% endif %}
+        <button class="btn simple" hx-get="/posts/new?from={{ post.id }}" hx-target="#modal-root" hx-swap="innerHTML">{{ i.duplicate() }}<span>Duplicate</span></button>
+        {% if post.editable %}<button class="btn primary" hx-get="/posts/{{ post.id }}/edit" hx-target="#modal-root" hx-swap="innerHTML"><span>Edit</span></button>{% endif %}
       </div>
     </div>
   </div>
