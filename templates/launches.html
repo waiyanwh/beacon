@@ -6,7 +6,7 @@
 {% block body %}
 <aside class="channels" id="channels">
   <div class="head"><h2>Channels</h2>{% if accounts %}<button type="button" class="ch-newcust" hx-get="/customers/new" hx-target="#modal-root" title="Create a customer (a group for one brand's channels)">{{ i.user_add() }}<span>New customer</span></button>{% endif %}</div>
-  <div style="display:flex;flex-direction:column;gap:8px">
+  <div class="channel-actions">
     <button class="btn-add-channel" hx-get="/channels/add" hx-target="#modal-root">{{ i.add_channel() }}<span>Add Channel</span></button>
     {% if accounts %}
     <button class="btn-create" hx-get="/posts/new" hx-target="#modal-root">{{ i.plus() }}<span>Create Post</span></button>
@@ -40,7 +40,7 @@
           {% endif %}
           {% set soon = a.refresh_expires_at and a.refresh_expires_at < now_ts + 7 * 86400 %}
           <div class="ch-name">{{ a.name }}{% if soon and a.status == 'ok' %}<div class="small" style="color:var(--warn)" title="Reconnect before it expires so posts keep working">Login expires <span data-ts-rel="{{ a.refresh_expires_at }}">soon</span> · <a href="/oauth/{{ a.platform }}/start" style="text-decoration:underline">reconnect</a></div>{% endif %}</div>
-          <button class="ch-dots" type="button" data-menu="ch-menu-{{ a.id }}">{{ i.dots() }}</button>
+          <button class="ch-dots" type="button" aria-label="Manage {{ a.name }}" data-menu="ch-menu-{{ a.id }}">{{ i.dots() }}</button>
           <div class="pop-menu" id="ch-menu-{{ a.id }}" hidden>
             {% if not a.disabled and a.status == 'ok' %}
             <button class="item" hx-get="/posts/new?channel={{ a.id }}" hx-target="#modal-root">{{ i.plus() }} Create a new post</button>

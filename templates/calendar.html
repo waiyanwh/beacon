@@ -5,9 +5,9 @@
   <div class="left">
     {% if view != 'list' %}
     <div class="datenav">
-      <a href="/?view={{ view }}&date={{ prev }}" hx-get="/?view={{ view }}&date={{ prev }}" hx-target="#calendar" hx-push-url="true">{{ i.chev_left() }}</a>
+      <a aria-label="Previous {{ view }}" href="/?view={{ view }}&date={{ prev }}" hx-get="/?view={{ view }}&date={{ prev }}" hx-target="#calendar" hx-push-url="true">{{ i.chev_left() }}</a>
       <span>{{ label }}</span>
-      <a href="/?view={{ view }}&date={{ next }}" hx-get="/?view={{ view }}&date={{ next }}" hx-target="#calendar" hx-push-url="true">{{ i.chev_right() }}</a>
+      <a aria-label="Next {{ view }}" href="/?view={{ view }}&date={{ next }}" hx-get="/?view={{ view }}&date={{ next }}" hx-target="#calendar" hx-push-url="true">{{ i.chev_right() }}</a>
     </div>
     <a class="btn-today" href="/?view={{ view }}&date={{ today }}" hx-get="/?view={{ view }}&date={{ today }}" hx-target="#calendar" hx-push-url="true">Today</a>
     {% else %}
@@ -59,7 +59,7 @@
     <div class="slot {% if c.is_past %}past{% endif %} {% if c.is_today %}today{% endif %} {% if not c.in_month %}other{% endif %}" data-slot="{{ c.start_ts + 12 * 3600 }}" data-day="{{ c.start_ts }}">
       <div class="daynum"><span>{{ c.day }}</span></div>
       {% if c.posts %}{% set n = c.posts|length %}<div class="posts {% if n > 3 %}collapsed{% endif %}">{% for p in c.posts %}{{ chip(p, now_ts, true) }}{% endfor %}</div>{% if n > 3 %}<button type="button" class="showmore" data-showmore="{{ n - 3 }}">+ Show more ({{ n - 3 }})</button>{% endif %}{% endif %}
-      <div class="add"><button type="button" hx-get="{{ '/posts/new?date=' ~ c.date if accounts else '/channels/add' }}" hx-target="#modal-root"><span class="plus">+</span></button></div>
+      <div class="add"><button type="button" aria-label="Create a post on {{ c.nice }}" hx-get="{{ '/posts/new?date=' ~ c.date if accounts else '/channels/add' }}" hx-target="#modal-root"><span class="plus">+</span></button></div>
     </div>
     {% endfor %}
   </div>

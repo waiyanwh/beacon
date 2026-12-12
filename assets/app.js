@@ -10,7 +10,7 @@
   const tz = -new Date().getTimezoneOffset();
   const had = document.cookie.split("; ").find((c) => c.startsWith("tz="));
   document.cookie = `tz=${tz}; path=/; max-age=31536000; samesite=lax`;
-  if (!had && tz !== 390 && $("#calendar")) location.reload();
+  if ($("#calendar") && (had || "tz=0") !== `tz=${tz}` && document.cookie.split("; ").includes(`tz=${tz}`)) location.reload();
 
   // ---------- small helpers ----------
   function el(tag, attrs = {}, ...kids) {
@@ -62,24 +62,28 @@
   function askConfirm({ title = "Are you sure?", text = "", yes = "Yes", no = "No, cancel", destructive = false } = {}) {
     return new Promise((resolve) => {
       const root = document.getElementById("confirm-root");
+      const previous = document.activeElement;
       const yesBtn = el("button", { type: "button", class: `btn ${destructive ? "danger" : "primary"}` }, el("span", { text: yes }));
       const noBtn = el("button", { type: "button", class: "btn primary" }, el("span", { text: no }));
-      const box = el("div", { class: `modal confirm ${destructive ? "destructive" : ""}`, role: "dialog", "aria-modal": "true" },
+      const box = el("div", { class: `modal confirm ${destructive ? "destructive" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title },
         el("div", { class: "mtitle", text: title }),
         text ? el("div", { class: "confirm-text", text }) : null,
         el("div", { class: "confirm-btns" }, yesBtn, noBtn));
       const ov = el("div", { class: "overlay", style: "z-index:600" }, el("div", { class: "modal-pos", "data-confirm-backdrop": "" }, box));
       root.replaceChildren(ov);
-      const done = (v) => { ov.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
+      const done = (v) => { ov.remove(); document.removeEventListener("keydown", onKey, true); previous?.focus(); resolve(v); };
       const onKey = (e) => {
         if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); done(false); }
-        if (e.key === "Enter") { e.preventDefault(); done(true); }
+        if (e.key === "Tab") {
+          e.preventDefault();
+          (document.activeElement === yesBtn ? noBtn : yesBtn).focus();
+        }
       };
       document.addEventListener("keydown", onKey, true);
       yesBtn.addEventListener("click", () => done(true));
       noBtn.addEventListener("click", () => done(false));
       ov.addEventListener("click", (e) => { if (e.target.matches("[data-confirm-backdrop]")) done(false); });
-      yesBtn.focus();
+      noBtn.focus();
     });
   }
   window.beaconConfirm = askConfirm;
@@ -147,7 +151,7 @@
         const hourSel = el("select", { class: "select dp-sel", "data-dp": "hour" });
         for (let h = 1; h <= 12; h++) hourSel.append(el("option", { value: h, text: String(h), selected: h === h12 ? "" : null }));
         const minSel = el("select", { class: "select dp-sel", "data-dp": "min" });
-        for (let m = 0; m < 60; m += 5) minSel.append(el("option", { value: m, text: pad(m), selected: m === draft.getMinutes() - (draft.getMinutes() % 5) ? "" : null }));
+        for (let m = 0; m < 60; m++) minSel.append(el("option", { value: m, text: pad(m), selected: m === draft.getMinutes() ? "" : null }));
         const pm = draft.getHours() >= 12;
         const ampm = el("div", { class: "dp-ampm" },
           el("button", { type: "button", class: pm ? "" : "on", "data-dp": "am", text: "AM" }),
@@ -189,7 +193,9 @@
   // ---------- modals ----------
   function syncBlur() {
     const open = $("#modal-root")?.children.length || $("#modal2-root")?.children.length;
-    $("#shell")?.classList.toggle("blurred", !!open);
+    const shell = $("#shell");
+    if (shell) { shell.classList.toggle("blurred", !!open); shell.inert = !!open; }
+    $("#modal-root").inert = !!$("#modal2-root")?.children.length;
     document.body.style.overflow = open ? "hidden" : "";
   }
   async function closeModal(node) {
@@ -200,7 +206,7 @@
       if (!ok) return;
       abortUploads(m);
     } else if (m.hasAttribute("data-editor-root") && m.dataset.dirty === "1") {
-      const ok = await askConfirm({ text: "Are you sure you want to close this modal? (all data will be lost)", yes: "Yes, close it!" });
+      const ok = await askConfirm({ title: "Discard changes?", text: "Your unsaved edits will be lost.", yes: "Discard", no: "Keep editing", destructive: true });
       if (!ok) return;
     }
     m.remove();
@@ -268,7 +274,7 @@
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    const top = $("#modal2-root [data-modal]") || $("#modal-root [data-modal]:not([data-editor-root])");
+    const top = $("#modal2-root [data-modal]") || $("#modal-root [data-modal]");
     if (top) closeModal(top);
   });
 
@@ -451,6 +457,7 @@
     });
     active.add(up);
     up.findPreviousUploads().then((prev) => {
+      if (!active.has(up)) return;
       if (prev.length) { up.resumeFromPreviousUpload(prev[0]); info.textContent = "resuming…"; }
       up.start();
     });
@@ -507,10 +514,24 @@
   function initEditor(form) {
     const root = form.closest("[data-editor-root]");
     const picks = () => $$("[data-picks] input[type=checkbox]", form);
-    const chosen = () => picks().filter((p) => p.checked);
+    const chosen = () => picks().filter((p) => p.checked && !p.disabled);
     const tabs = $$("[data-tab]", form);
     let current = "global";
     const markDirty = () => (root.dataset.dirty = "1");
+    const toggle = $("[data-preview-toggle]", form);
+    function showPreview(show) {
+      form.classList.toggle("previewing", show);
+      toggle.textContent = show ? "Edit" : "Preview";
+      toggle.setAttribute("aria-expanded", String(show));
+    }
+    toggle.addEventListener("click", () => showPreview(!form.classList.contains("previewing")));
+    form.addEventListener("invalid", () => showPreview(false), true);
+    const mode = $("[name=tt_mode]", form);
+    if (mode) {
+      const syncMode = () => { $("[data-inbox-note]", form).hidden = mode.value === "direct"; };
+      mode.addEventListener("change", syncMode);
+      syncMode();
+    }
 
     function setTab(id) {
       current = id;
@@ -526,16 +547,17 @@
       $$("[data-prov]", form).forEach((d) => (d.hidden = !plats.has(d.dataset.prov)));
       const cta = $("[data-cta]", form), lab = $("[data-cta-label]", form);
       if (!form.dataset.ctaText) form.dataset.ctaText = lab.textContent;
-      lab.textContent = ids.size ? form.dataset.ctaText : "Check the circles above";
-      cta.classList.toggle("disabled", !ids.size);
-      preview();
+      lab.textContent = ids.size ? form.dataset.ctaText : "Pick a channel";
+      cta.disabled = !ids.size;
+      $('[value="now"]', form).disabled = !ids.size;
+      fbSync(); count(); preview();
     }
     function count() {
       const pane = $(`[data-pane="${current}"]`, form);
       const ta = pane && $("textarea", pane);
       const c = $("[data-count]", form);
-      const n = ta ? [...ta.value].length : 0;
-      const plats = chosen().map((p) => p.dataset.platform);
+      const n = [...(ta?.value || $("[data-caption]", form).value)].length;
+      const plats = chosen().filter((p) => current === "global" || current === p.value).map((p) => p.dataset.platform);
       const limit = plats.includes("tiktok") ? 2200 : plats.includes("youtube") || !plats.length ? 5000 : 63206;
       c.textContent = `${n} / ${limit}`;
       c.classList.toggle("over", n > limit);
@@ -596,7 +618,7 @@
       return p.dataset.avatar ? el("img", { src: p.dataset.avatar, referrerpolicy: "no-referrer", alt: "" }) : el("span", { class: "p", text: p.dataset.name[0] });
     }
     function previewFor(p) {
-      const t = textFor(current === "global" ? null : p.value);
+      const t = textFor(p.value);
       const vid = videoEl(p.dataset.platform);
       if (p.dataset.platform === "youtube") {
         const privacy = $("[data-yt-privacy]", form)?.value || "public";
@@ -609,7 +631,7 @@
       if (p.dataset.platform === "facebook") return fbPreview(p, t, vid);
       const tt = p.dataset.platform === "tiktok";
       return el("div", { class: `pv-card ${tt ? "tt" : ""}` },
-        el("div", { class: "hd" }, avatar(p), el("div", {}, el("div", { class: "nm", text: p.dataset.name }), el("div", { class: "small muted", text: tt ? "TikTok · goes to your inbox" : "Facebook Page" }))),
+        el("div", { class: "hd" }, avatar(p), el("div", {}, el("div", { class: "nm", text: p.dataset.name }), el("div", { class: "small muted", text: $('[name="tt_mode"]', form)?.value === "direct" ? "TikTok · Direct post" : "TikTok · goes to your inbox" }))),
         !tt && t.title ? el("div", { style: "font-weight:600", text: t.title }) : null,
         el("div", { class: "tx", text: t.caption || "" }),
         vid ? el("div", { class: "media" }, vid.v) : null);
@@ -641,6 +663,9 @@
       if (!box) return;
       const story = $("[data-fb-type]", box).value === "story";
       const hasMedia = !!$('[data-card="video"]', form);
+      const url = $("[data-fb-url]", box);
+      url.disabled = box.hidden || story || hasMedia;
+      url.closest(".field").hidden = hasMedia;
       $("[data-fb-nonstory]", box).hidden = story;
       $("[data-fb-storynote]", box).hidden = !story;
       const bgOk = !story && !hasMedia && !$("[data-fb-url]", box).value.trim();
@@ -685,7 +710,7 @@
         if (!ot.value) ot.value = $("[data-title]", form).value;
         if (!oc.value) oc.value = $("[data-caption]", form).value;
         $(`[data-tab="${cz.dataset.customize}"]`, form).classList.add("custom");
-        oc.focus(); markDirty(); preview();
+        oc.focus(); markDirty(); count(); preview();
       }
       const bg = e.target.closest("[data-back-global]");
       if (bg) {
@@ -696,7 +721,7 @@
         const ot = $("[data-otitle]", pane), oc = $("[data-ocaption]", pane);
         ot.value = oc.value = ""; ot.disabled = oc.disabled = true;
         $(`[data-tab="${bg.dataset.backGlobal}"]`, form).classList.remove("custom");
-        markDirty(); preview();
+        markDirty(); count(); preview();
       }
       const rm = e.target.closest("[data-remove]");
       if (rm) {
@@ -714,21 +739,30 @@
     form.addEventListener("input", () => { markDirty(); count(); preview(); });
 
     // media
-    async function setMedia(id, role) {
-      const res = await fetch(`/media/${id}/card?role=${role}`, { headers: { "HX-Request": "true" } });
-      if (!res.ok) { toast(await res.text(), "error"); return; }
-      const html = await res.text();
-      $(role === "video" ? "[data-media-input]" : "[data-thumb-input]", form).value = id;
-      $(role === "video" ? "[data-media-slot]" : "[data-thumb-slot]", form).innerHTML = html;
-      markDirty(); fbSync(); preview();
-      // Thumbnail frame is generated in the background; refresh the card once it exists.
-      if (role === "video" && !$('[data-card="video"] img', form)) {
-        setTimeout(() => { if ($("[data-media-input]", form).value === id) setMediaQuiet(id, role); }, 4000);
+    const attaching = new Map();
+    async function setMedia(id, role, refresh = false) {
+      const input = $(role === "video" ? "[data-media-input]" : "[data-thumb-input]", form);
+      const slot = $(role === "video" ? "[data-media-slot]" : "[data-thumb-slot]", form);
+      if (refresh && (!form.isConnected || input.value !== id)) return;
+      const request = {};
+      if (!refresh) attaching.set(role, request);
+      try {
+        const res = await fetch(`/media/${id}/card?role=${role}`);
+        const html = await res.text();
+        if (refresh ? input.value !== id : attaching.get(role) !== request) return;
+        if (!res.ok) { if (!refresh) toast(html, "error"); return; }
+        slot.innerHTML = html;
+        if (!refresh) {
+          input.value = id;
+          markDirty(); fbSync();
+          if (role === "video" && !$("img", slot)) setTimeout(() => setMedia(id, role, true), 4000);
+        }
+        preview();
+      } catch {
+        if (!refresh) toast("Couldn't attach the file. Choose it again from the library.", "error");
+      } finally {
+        if (attaching.get(role) === request) attaching.delete(role);
       }
-    }
-    async function setMediaQuiet(id, role) {
-      const res = await fetch(`/media/${id}/card?role=${role}`);
-      if (res.ok) { $(role === "video" ? "[data-media-slot]" : "[data-thumb-slot]", form).innerHTML = await res.text(); preview(); }
     }
     const uploads = $("[data-uploads]", form);
     function handleFiles(files) {
@@ -747,7 +781,8 @@
         if (!pk) return;
         $$("[data-pick]", pk).forEach((t) => { if (kind === "image" && t.dataset.kind !== "image") t.remove(); });
         if (!$$("[data-pick]", pk).length) {
-          const g = $(".mgrid", pk) || pk;
+          const g = $(".mgrid, .media-empty", pk);
+          $(".media-tools", pk).hidden = true;
           g.replaceWith(el("div", { class: "media-empty" }, el("h3", { text: kind === "video" ? "No media yet" : "No images yet" }), el("div", { class: "muted", text: "Use the Upload button in the editor." })));
         }
         bindSearch(pk);
@@ -761,17 +796,20 @@
     }
 
     form.addEventListener("submit", (e) => {
-      if (uploadsActive(root)) {
+      if (uploadsActive(root) || attaching.size) {
         e.preventDefault(); e.stopImmediatePropagation();
-        toast("Wait for the upload to finish first.", "warning");
+        toast("Wait for the file to finish attaching.", "warning");
       }
     }, true);
     form.addEventListener("htmx:beforeRequest", () => { $("#form-error", form).innerHTML = ""; });
     form.addEventListener("htmx:afterRequest", (e) => {
-      if ($("#form-error", form).children.length) $("#form-error", form).scrollIntoView({ behavior: "smooth", block: "center" });
+      if ($("#form-error", form).children.length) {
+        showPreview(false);
+        $("#form-error", form).scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     });
 
-    sync(); count(); fbSync();
+    sync();
   }
 
   // click a key box to copy it
@@ -913,6 +951,8 @@
       wk.dataset.scrolled = "1";
       const target = $(".nowbadge", wk)?.closest(".hour") || $$(".hour", wk)[8];
       if (target) wk.scrollTop = Math.max(0, target.offsetTop - 140);
+      const today = $(".hcell.today", wk);
+      if (today && wk.scrollWidth > wk.clientWidth) wk.scrollLeft = today.offsetLeft - (wk.clientWidth - today.offsetWidth) / 2;
     }
     syncBlur();
   });

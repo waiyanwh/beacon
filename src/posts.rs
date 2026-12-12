@@ -5,7 +5,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
 use axum_extra::extract::Form;
-use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -47,7 +47,7 @@ pub struct TargetView {
 }
 
 /// SQL for `TargetView::idle` (needs `t` = post_targets, `a` = accounts, ?NOW bound to now()).
-pub(crate) const IDLE_SQL: &str = "(t.state IN ('uploading','publishing','processing') AND (a.status <> 'ok' OR (t.state='uploading' AND COALESCE(t.next_retry_at,0) > ?NOW + 5)))";
+pub(crate) const IDLE_SQL: &str = "(t.state IN ('uploading','publishing','processing') AND (a.status <> 'ok' OR (a.disabled AND t.next_retry_at IS NOT NULL) OR (t.state='uploading' AND COALESCE(t.next_retry_at,0) > ?NOW + 5)))";
 
 #[derive(Serialize, Clone, Debug)]
 pub struct PostView {
@@ -89,16 +89,21 @@ fn summarize(targets: &[TargetView]) -> String {
 }
 
 pub(crate) async fn load_posts(st: &AppState, from: i64, to: i64, offset: FixedOffset, only_id: Option<i64>) -> anyhow::Result<Vec<PostView>> {
+    query_posts(st, from, to, offset, only_id, false).await
+}
+
+async fn query_posts(st: &AppState, from: i64, to: i64, offset: FixedOffset, only_id: Option<i64>, include_undated: bool) -> anyhow::Result<Vec<PostView>> {
     let (posts, targets) = st
         .db
         .call(move |c| {
             let mut s = c.prepare(
                 "SELECT id, title, caption, scheduled_at, media_id, thumbnail_media_id FROM posts
                  WHERE (?3 IS NOT NULL AND id=?3) OR (?3 IS NULL AND COALESCE(scheduled_at, created_at) >= ?1 AND COALESCE(scheduled_at, created_at) < ?2)
+                    OR (?4 AND scheduled_at IS NULL)
                  ORDER BY COALESCE(scheduled_at, created_at)",
             )?;
             let posts = s
-                .query_map(rusqlite::params![from, to, only_id], |r| {
+                .query_map(rusqlite::params![from, to, only_id, include_undated], |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, String>(1)?,
@@ -167,7 +172,7 @@ pub(crate) async fn load_posts(st: &AppState, from: i64, to: i64, offset: FixedO
             None => None,
         };
         let ts = targets.remove(&id).unwrap_or_default();
-        let when = scheduled_at.map(|s| offset.timestamp_opt(s, 0).unwrap());
+        let when = scheduled_at.and_then(|s| offset.timestamp_opt(s, 0).single());
         out.push(PostView {
             id,
             title,
@@ -180,7 +185,7 @@ pub(crate) async fn load_posts(st: &AppState, from: i64, to: i64, offset: FixedO
             media: m,
             thumbnail: th,
             status: summarize(&ts),
-            editable: !ts.iter().any(|t| ACTIVE.contains(&t.state.as_str()) || t.state == "published" || t.state == "inbox_sent"),
+            editable: !ts.iter().any(|t| ACTIVE.contains(&t.state.as_str()) || t.state == "published" || t.state == "inbox_sent" || t.state == "unknown"),
             targets: ts,
         });
     }
@@ -222,14 +227,13 @@ pub async fn calendar(
 ) -> AppResult<Response> {
     let off = tz(&jar);
     let today = Utc::now().with_timezone(&off).date_naive();
-    let view = match q.view.as_deref() {
-        Some("month") => "month",
-        Some("list") => "list",
-        Some("day") => "day",
-        Some("week") => "week",
-        _ => jar.get("view").map(|c| c.value().to_string()).filter(|v| ["week", "month", "list", "day"].contains(&v.as_str())).unwrap_or_else(|| "week".into()).leak(),
-    };
-    let anchor = q.date.as_deref().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).unwrap_or(today);
+    let valid_view = |v: &&str| matches!(*v, "week" | "month" | "list" | "day");
+    let cookie = jar.get("view");
+    let view = q.view.as_deref().filter(valid_view)
+        .or_else(|| cookie.as_ref().map(|c| c.value()).filter(valid_view))
+        .unwrap_or("week");
+    let anchor = q.date.as_deref().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .filter(|d| (1..=9999).contains(&d.year())).unwrap_or(today);
 
     let (start, days, prev, next, label) = match view {
         "day" => (
@@ -268,7 +272,8 @@ pub async fn calendar(
     let to_ts = |d: NaiveDate| off.from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap()).unwrap().timestamp();
     let from = if view == "list" { now() - 86400 * 2 } else { to_ts(start) };
     let to = to_ts(start + Duration::days(days));
-    let mut posts = load_posts(&st, from, to, off, None).await?;
+    // Undated drafts have no calendar cell. Keep them in List regardless of age.
+    let mut posts = query_posts(&st, from, to, off, None, view == "list").await?;
 
     // Customer focus: only posts that go to at least one of that customer's channels.
     let accounts = accounts::list(&st).await?;
@@ -410,7 +415,7 @@ pub async fn new_form(State(st): State<AppState>, jar: CookieJar, Query(q): Quer
                     .timestamp()
             })
         })
-        .filter(|t| *t > now())
+        .filter(|t| *t > now() && off.timestamp_opt(*t, 0).single().is_some_and(|d| d.year() <= 9999))
         .unwrap_or_else(|| {
             // Next round hour.
             let n = Utc::now().with_timezone(&off) + Duration::hours(1);
@@ -472,46 +477,74 @@ pub(crate) struct Draft {
     per_account: HashMap<i64, (Option<String>, Option<String>, serde_json::Value)>,
 }
 
+fn validate_content(platform: &str, kind: Option<&str>, caption: &str, settings: &serde_json::Value) -> Result<(), &'static str> {
+    match platform {
+        "youtube" if kind != Some("video") => Err("YouTube needs a video."),
+        "tiktok" if kind != Some("video") => Err("TikTok needs a video."),
+        "facebook" if settings["post_type"] == "story" && kind.is_none() => Err("A Facebook story needs a photo or video."),
+        "facebook" if kind.is_none() && caption.trim().is_empty() && settings["url"].as_str().unwrap_or("").trim().is_empty() =>
+            Err("Write something or add a link, photo or video to post on Facebook."),
+        "facebook" if caption.chars().count() > 63206 => Err("Facebook posts can be at most 63,206 characters."),
+        _ => Ok(()),
+    }
+}
+
+// Drafts can be incomplete. Check their saved content within the same transaction
+// that activates them, including channel overrides and media removed since saving.
+fn validate_saved(c: &rusqlite::Connection, post: Option<i64>, target: Option<i64>) -> anyhow::Result<()> {
+    let mut stmt = c.prepare(
+        "SELECT a.name, a.platform, a.disabled, m.kind, m.state, COALESCE(NULLIF(t.caption,''),p.caption), t.settings_json
+         FROM post_targets t JOIN accounts a ON a.id=t.account_id JOIN posts p ON p.id=t.post_id
+         LEFT JOIN media m ON m.id=p.media_id
+         WHERE (t.post_id=?1 AND t.state IN ('draft','scheduled','failed')) OR t.id=?2",
+    )?;
+    let mut rows = stmt.query(rusqlite::params![post, target])?;
+    let mut found = false;
+    while let Some(row) = rows.next()? {
+        found = true;
+        let name: String = row.get(0)?;
+        anyhow::ensure!(!row.get::<_, bool>(2)?, "{name} is disabled. Enable it before posting.");
+        let kind: Option<String> = row.get(3)?;
+        anyhow::ensure!(kind.is_none() || row.get::<_, String>(4)? == "ready", "{name}: Media is unavailable.");
+        let settings = serde_json::from_str(&row.get::<_, String>(6)?)?;
+        validate_content(&row.get::<_, String>(1)?, kind.as_deref(), &row.get::<_, String>(5)?, &settings)
+            .map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
+    }
+    anyhow::ensure!(found, "No channels available to schedule. Edit the post to select a channel.");
+    Ok(())
+}
+
 pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<Draft, String> {
     let action = field(f, "action").unwrap_or("schedule").to_string();
     let media_id = field(f, "media_id").filter(|s| !s.is_empty()).map(String::from);
     let thumb_id = field(f, "thumbnail_media_id").filter(|s| !s.is_empty()).map(String::from);
     let title = field(f, "title").unwrap_or("").trim().to_string();
     let caption = field(f, "caption").unwrap_or("").replace("\r\n", "\n").trim().to_string();
-    let ids: Vec<i64> = f.iter().filter(|(k, _)| k == "accounts").filter_map(|(_, v)| v.parse().ok()).collect();
+    let ids = f.iter().filter(|(k, _)| k == "accounts")
+        .map(|(_, v)| v.parse::<i64>().map_err(|_| "Invalid channel ID."))
+        .collect::<Result<std::collections::HashSet<_>, _>>()?;
     let all = accounts::list(st).await.map_err(|e| e.to_string())?;
     let accounts: Vec<Account> = all.into_iter().filter(|a| ids.contains(&a.id)).collect();
 
-    if action != "draft" {
-        if accounts.is_empty() {
-            return Err("Pick at least one channel at the top.".into());
-        }
+    if accounts.len() != ids.len() {
+        return Err("A selected channel no longer exists. Refresh your channel list.".into());
+    }
+    if action != "draft" && accounts.is_empty() {
+        return Err("Pick at least one channel at the top.".into());
+    }
+    if let Some(a) = accounts.iter().find(|a| a.disabled) {
+        return Err(format!("{} is disabled. Enable it before posting.", a.name));
     }
     let media = match &media_id {
         Some(id) => Some(media::get(st, id).await.map_err(|e| e.to_string())?.ok_or("That video was deleted.")?),
         None => None,
     };
-    if let Some(m) = &media {
-        if m.state != "ready" {
-            return Err("The video is still uploading. Wait for it to finish.".into());
-        }
-    }
-    if action != "draft" {
-        let kind = media.as_ref().map(|m| m.kind.as_str()).unwrap_or("");
-        for a in &accounts {
-            let plat = if a.platform == "youtube" { "YouTube" } else { "TikTok" };
-            if a.platform != "facebook" && kind != "video" {
-                return Err(if kind.is_empty() {
-                    format!("{}: {plat} needs a video. Add one, or untick this channel to post text to Facebook only.", a.name)
-                } else {
-                    format!("{}: {plat} needs a video, not a photo. Photos can only go to Facebook.", a.name)
-                });
-            }
-        }
+    if media.as_ref().is_some_and(|m| m.state != "ready") {
+        return Err("This media file is unavailable. Wait for the upload or choose another file.".into());
     }
     if let Some(tid) = &thumb_id {
         let t = media::get(st, tid).await.map_err(|e| e.to_string())?.ok_or("Thumbnail was deleted.")?;
-        if t.kind != "image" {
+        if t.kind != "image" || t.state != "ready" {
             return Err("The thumbnail must be an image (jpg or png).".into());
         }
         if t.size > 2 * 1024 * 1024 {
@@ -519,34 +552,36 @@ pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<
         }
     }
 
-    let tzmin: i32 = field(f, "tz").and_then(|s| s.parse().ok()).unwrap_or(390);
-    let off = FixedOffset::east_opt(tzmin * 60).unwrap_or(FixedOffset::east_opt(390 * 60).unwrap());
+    let tzmin = field(f, "tz").unwrap_or("0").parse::<i32>().ok()
+        .filter(|m| (-840..=840).contains(m)).ok_or("Invalid time zone offset.")?;
+    let off = FixedOffset::east_opt(tzmin * 60).unwrap();
+    let local_time = field(f, "scheduled_at")
+        .and_then(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").ok())
+        .filter(|d| (1..=9999).contains(&d.year()))
+        .and_then(|d| off.from_local_datetime(&d).single())
+        .map(|d| d.timestamp());
     let run_at = match action.as_str() {
         "now" => Some(now()),
-        "draft" => field(f, "scheduled_at")
-            .and_then(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").ok())
-            .and_then(|d| off.from_local_datetime(&d).single())
-            .map(|d: DateTime<FixedOffset>| d.timestamp()),
-        _ => {
-            let s = field(f, "scheduled_at").unwrap_or("");
-            let d = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").map_err(|_| "Pick a date and time.")?;
-            let ts = off.from_local_datetime(&d).single().ok_or("Invalid time.")?.timestamp();
+        "draft" => local_time,
+        "schedule" => {
+            let ts = local_time.ok_or("Pick a date and time.")?;
             if ts < now() - 120 {
                 return Err("That time is in the past. Pick a future time or use Post now.".into());
             }
             Some(ts)
         }
+        _ => return Err("Invalid post action.".into()),
     };
 
     let mut per_account = HashMap::new();
     for a in &accounts {
         let ov = |k: &str| field(f, &format!("{k}_{}", a.id)).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let custom_title = ov("title");
+        let custom_caption = ov("caption");
+        let text = custom_caption.as_deref().unwrap_or(&caption);
         let settings = match a.platform.as_str() {
             "youtube" => {
-                let t = ov("title").unwrap_or_else(|| title.clone());
-                if action != "draft" && t.is_empty() && media.is_some() {
-                    // Filename fallback happens at publish time; that's fine.
-                }
+                let t = custom_title.as_deref().unwrap_or(&title);
                 if t.chars().count() > 100 {
                     return Err(format!("{}: YouTube titles can be at most 100 characters.", a.name));
                 }
@@ -559,13 +594,10 @@ pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<
                 })
             }
             "tiktok" => {
-                if let Some(m) = &media {
-                    if m.size as u64 > crate::platform::tiktok::MAX_SIZE {
-                        return Err(format!("{}: TikTok accepts videos up to 4 GB; this one is {}.", a.name, crate::app::filesize(m.size)));
-                    }
+                if let Some(m) = &media && m.size as u64 > crate::platform::tiktok::MAX_SIZE {
+                    return Err(format!("{}: TikTok accepts videos up to 4 GB; this one is {}.", a.name, crate::app::filesize(m.size)));
                 }
-                let cap = ov("caption").unwrap_or_else(|| caption.clone());
-                if cap.chars().count() > 2200 {
+                if text.chars().count() > 2200 {
                     return Err(format!("{}: TikTok captions can be at most 2200 characters.", a.name));
                 }
                 if action != "draft" {
@@ -597,27 +629,13 @@ pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<
                 })
             }
             "facebook" => {
-                if let Some(m) = &media {
-                    if m.size > 10 * 1024 * 1024 * 1024 {
-                        return Err(format!("{}: Facebook accepts videos up to 10 GB.", a.name));
-                    }
+                if media.as_ref().is_some_and(|m| m.size > 10 * 1024 * 1024 * 1024) {
+                    return Err(format!("{}: Facebook accepts videos up to 10 GB.", a.name));
                 }
                 let post_type = if field(f, "fb_post_type") == Some("story") { "story" } else { "post" };
                 let url = field(f, "fb_url").map(str::trim).unwrap_or("").to_string();
                 if !url.is_empty() && !(url.starts_with("https://") || url.starts_with("http://")) {
                     return Err(format!("{}: the Embedded URL must start with https://", a.name));
-                }
-                if action != "draft" {
-                    let cap = ov("caption").unwrap_or_else(|| caption.clone());
-                    if post_type == "story" && media.is_none() {
-                        return Err(format!("{}: a Facebook story needs a photo or a video.", a.name));
-                    }
-                    if post_type == "post" && media.is_none() && cap.is_empty() && url.is_empty() {
-                        return Err(format!("{}: write something (or add a link, photo or video) to post on Facebook.", a.name));
-                    }
-                    if cap.chars().count() > 63206 {
-                        return Err(format!("{}: Facebook posts can be at most 63,206 characters.", a.name));
-                    }
                 }
                 let first_comment = if post_type == "story" { "" } else { field(f, "fb_first_comment").map(str::trim).unwrap_or("") };
                 if first_comment.chars().count() > 8000 {
@@ -634,7 +652,11 @@ pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<
             }
             _ => json!({}),
         };
-        per_account.insert(a.id, (ov("title"), ov("caption"), settings));
+        if action != "draft" {
+            validate_content(&a.platform, media.as_ref().map(|m| m.kind.as_str()), text, &settings)
+                .map_err(|e| format!("{}: {e}", a.name))?;
+        }
+        per_account.insert(a.id, (custom_title, custom_caption, settings));
     }
 
     Ok(Draft { media_id, thumb_id, title, caption, accounts, run_at, action, per_account })
@@ -649,15 +671,16 @@ pub(crate) async fn save(st: &AppState, existing: Option<i64>, d: Draft) -> anyh
             let post_id = match existing {
                 Some(id) => {
                     let busy: i64 = tx.query_row(
-                        "SELECT COUNT(*) FROM post_targets WHERE post_id=?1 AND state IN ('uploading','publishing','processing','published','inbox_sent')",
+                        "SELECT COUNT(*) FROM post_targets WHERE post_id=?1 AND state IN ('uploading','publishing','processing','published','inbox_sent','unknown')",
                         [id],
                         |r| r.get(0),
                     )?;
                     anyhow::ensure!(busy == 0, "This post already started publishing and can no longer be edited.");
-                    tx.execute(
+                    let changed = tx.execute(
                         "UPDATE posts SET media_id=?2, thumbnail_media_id=?3, title=?4, caption=?5, scheduled_at=?6, updated_at=?7 WHERE id=?1",
                         rusqlite::params![id, d.media_id, d.thumb_id, d.title, d.caption, d.run_at, t],
                     )?;
+                    anyhow::ensure!(changed == 1, "This post no longer exists.");
                     tx.execute("DELETE FROM post_targets WHERE post_id=?1", [id])?;
                     id
                 }
@@ -762,52 +785,62 @@ pub async fn delete(State(st): State<AppState>, Path(id): Path<i64>) -> AppResul
     Ok(saved_response("Post deleted. Anything already published stays on the platform."))
 }
 
+fn ensure_target_changed(changed: usize) -> AppResult<()> {
+    if changed == 0 {
+        return Err(AppError::new(StatusCode::CONFLICT, "The target is no longer available for this action. Refresh the post."));
+    }
+    Ok(())
+}
+
 pub async fn retry(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
     let t = now();
-    st.db
+    let changed = st.db
         .call(move |c| {
+            validate_saved(c, None, Some(id))?;
             // Resume from the saved upload session when there is one.
-            c.execute(
-                "UPDATE post_targets SET state=CASE WHEN session_json IS NOT NULL THEN 'uploading' ELSE 'scheduled' END,
+            Ok(c.execute(
+                "UPDATE post_targets SET state=CASE WHEN state='processing' THEN 'processing'
+                    WHEN session_json IS NOT NULL THEN 'uploading' ELSE 'scheduled' END,
                    run_at=?2, next_retry_at=NULL, attempt=0, updated_at=?2
-                 WHERE id=?1 AND state IN ('failed','unknown','canceled','uploading','processing')",
+                 WHERE id=?1 AND (state IN ('failed','unknown','canceled')
+                    OR (state IN ('uploading','processing') AND next_retry_at IS NOT NULL))",
                 rusqlite::params![id, t],
-            )?;
-            Ok(())
+            )?)
         })
-        .await?;
+        .await.map_err(|e| AppError::new(StatusCode::CONFLICT, e.to_string()))?;
+    ensure_target_changed(changed)?;
     st.wake.notify_one();
     Ok(saved_response("Retrying. It continues from where it stopped."))
 }
 
 pub async fn cancel(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
-    st.db
+    let changed = st.db
         .call(move |c| {
-            c.execute(
+            Ok(c.execute(
                 &format!(
                     "UPDATE post_targets SET state='canceled', next_retry_at=NULL, updated_at=?2 WHERE id=?1 AND (state IN ('scheduled','draft','failed','unknown')
                        OR id IN (SELECT t.id FROM post_targets t JOIN accounts a ON a.id=t.account_id WHERE t.id=?1 AND {}))",
                     IDLE_SQL.replace("?NOW", "?2")
                 ),
                 rusqlite::params![id, now()],
-            )?;
-            Ok(())
+            )?)
         })
         .await?;
+    ensure_target_changed(changed)?;
     Ok(saved_response("Canceled."))
 }
 
 pub async fn mark_done(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
     // For 'unknown' outcomes the user checked and it did go out.
-    st.db
+    let changed = st.db
         .call(move |c| {
-            c.execute(
+            Ok(c.execute(
                 "UPDATE post_targets SET state='published', published_at=?2, updated_at=?2 WHERE id=?1 AND state IN ('unknown','inbox_sent','failed')",
                 rusqlite::params![id, now()],
-            )?;
-            Ok(())
+            )?)
         })
         .await?;
+    ensure_target_changed(changed)?;
     Ok(saved_response("Marked as published."))
 }
 
@@ -832,6 +865,9 @@ pub async fn move_post(State(st): State<AppState>, Path(id): Path<i64>, axum::Fo
 
 /// Move a post that hasn't started publishing. `activate` turns drafts into scheduled posts (used by MCP).
 pub(crate) async fn reschedule(st: &AppState, id: i64, at: i64, activate: bool) -> Result<(), String> {
+    if Utc.timestamp_opt(at, 0).single().is_none_or(|d| d.year() > 9999) {
+        return Err("Invalid schedule date.".into());
+    }
     if at < now() - 300 {
         return Err("Can't move a post into the past.".into());
     }
@@ -852,6 +888,9 @@ pub(crate) async fn reschedule(st: &AppState, id: i64, at: i64, activate: bool) 
                 return Ok(Some("This post already started publishing and can't be moved."));
             }
             let tx = c.transaction()?;
+            if activate {
+                validate_saved(&tx, Some(id), None)?;
+            }
             tx.execute("UPDATE posts SET scheduled_at=?2, updated_at=?3 WHERE id=?1", rusqlite::params![id, at, now()])?;
             tx.execute(
                 "UPDATE post_targets SET run_at=?2, state=CASE WHEN state='failed' OR (?4 AND state='draft') THEN 'scheduled' ELSE state END, attempt=0, updated_at=?3 WHERE post_id=?1 AND state IN ('scheduled','draft','failed')",

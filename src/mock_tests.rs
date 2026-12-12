@@ -331,8 +331,8 @@ async fn start_mock() -> M {
 }
 
 async fn setup(dir: &std::path::Path, size: usize) -> (AppState, Vec<u8>, String) {
-    unsafe { std::env::set_var("BEACON_DATA", dir) };
-    let cfg = crate::config::Config::from_env();
+    let mut cfg = crate::config::Config::from_env();
+    cfg.data_dir = dir.to_owned();
     for d in [cfg.data_dir.clone(), cfg.media_dir(), cfg.tmp_dir(), cfg.thumb_dir()] {
         std::fs::create_dir_all(&d).unwrap();
     }
@@ -560,4 +560,63 @@ async fn publishers_resume_and_deliver_exact_bytes() {
     assert!(err.unwrap_or_default().contains("needs a video"));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn approval_rechecks_incomplete_drafts() {
+    use crate::posts::{parse_form, reschedule, save};
+    let dir = std::env::temp_dir().join(format!("beacon-draft-{}", uuid::Uuid::new_v4()));
+    let (st, _, media) = setup(&dir, 32).await;
+    add_target(&st, "youtube", "yt", None, &media).await;
+    let mut fields = vec![("action".into(), "draft".into())];
+    let id = save(&st, None, parse_form(&st, &fields).await.unwrap()).await.unwrap();
+    let at = now() + 3600;
+    assert!(reschedule(&st, id, at, true).await.is_err());
+
+    fields.push(("accounts".into(), "1".into()));
+    save(&st, Some(id), parse_form(&st, &fields).await.unwrap()).await.unwrap();
+    reschedule(&st, id, at, false).await.unwrap();
+    assert!(reschedule(&st, id, at, true).await.unwrap_err().contains("video"));
+    fields.push(("media_id".into(), media));
+    save(&st, Some(id), parse_form(&st, &fields).await.unwrap()).await.unwrap();
+    reschedule(&st, id, at, true).await.unwrap();
+    st.db.blocking(|c| {
+        let scheduled: bool = c.query_row(
+            "SELECT state='scheduled' AND run_at=?2 FROM post_targets WHERE post_id=?1",
+            [id, at], |r| r.get(0),
+        )?;
+        assert!(scheduled);
+        Ok(())
+    }).unwrap();
+    fields.push(("accounts".into(), "999".into()));
+    assert!(parse_form(&st, &fields).await.is_err());
+    drop(st);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn retry_processing_checks_status_without_republishing() {
+    let dir = std::env::temp_dir().join(format!("beacon-retry-{}", uuid::Uuid::new_v4()));
+    let (st, _, media) = setup(&dir, 32).await;
+    let id = add_target(&st, "youtube", "yt", None, &media).await;
+    st.db.blocking(|c| {
+        c.execute(
+            "UPDATE post_targets SET state='processing', external_id='remote', session_json='{}', next_retry_at=?1",
+            [now() + 300],
+        )?;
+        Ok(())
+    }).unwrap();
+    assert!(crate::posts::retry(State(st.clone()), Path(id)).await.is_ok());
+    st.db.blocking(|c| {
+        let polling: bool = c.query_row(
+            "SELECT state='processing' AND next_retry_at IS NULL AND external_id='remote' FROM post_targets",
+            [], |r| r.get(0),
+        )?;
+        assert!(polling);
+        Ok(())
+    }).unwrap();
+    assert!(crate::posts::retry(State(st.clone()), Path(id)).await.is_err());
+    assert!(crate::posts::cancel(State(st.clone()), Path(id)).await.is_err());
+    drop(st);
+    std::fs::remove_dir_all(dir).unwrap();
 }

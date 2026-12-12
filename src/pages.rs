@@ -21,7 +21,10 @@ pub async fn add_channel(State(st): State<AppState>) -> AppResult<Response> {
 pub async fn account_toggle(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
     if let Some(a) = accounts::get(&st, id).await? {
         accounts::set_disabled(&st, id, !a.disabled).await?;
-        return Ok(changed(if a.disabled { "Channel enabled." } else { "Channel disabled." }));
+        if a.disabled {
+            st.wake.notify_one();
+        }
+        return Ok(changed(if a.disabled { "Channel enabled. Queued posts will resume." } else { "Channel disabled. Queued posts are paused." }));
     }
     Ok(changed(""))
 }

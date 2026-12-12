@@ -5,7 +5,7 @@
   <div class="modal-pos" data-backdrop>
     <div class="modal" style="width:760px">
       <div class="mtitle">{{ post.title or (post.media.filename if post.media else 'Post') }}</div>
-      <button class="mclose" type="button" data-close>{{ i.close() }}</button>
+      <button class="mclose" type="button" aria-label="Close" data-close>{{ i.close() }}</button>
       <div style="display:flex;gap:16px;align-items:flex-start">
         {% if post.thumbnail %}<img src="/media/{{ post.thumbnail.id }}/thumb" style="width:180px;border-radius:8px" alt="">{% elif post.media and post.media.has_thumb %}<img src="/media/{{ post.media.id }}/thumb" style="width:180px;border-radius:8px" alt="">{% endif %}
         <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
@@ -42,7 +42,7 @@
         <div class="muted">No channels picked. Edit the post to choose channels.</div>
         {% endfor %}
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
         <button class="btn danger-text" hx-post="/posts/{{ post.id }}/delete" hx-swap="none" hx-confirm="Delete this post from Beacon? Anything already published stays online.">{{ i.trash() }}<span>Delete</span></button>
         <div style="flex:1"></div>
         <button class="btn simple" hx-get="/posts/new?from={{ post.id }}" hx-target="#modal-root" hx-swap="innerHTML">{{ i.duplicate() }}<span>Duplicate</span></button>

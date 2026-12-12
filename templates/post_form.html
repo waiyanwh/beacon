@@ -9,7 +9,11 @@
   <input type="hidden" name="tz" value="{{ tz }}" data-tz>
   <div class="cols">
     <div class="left">
-      <div class="colhead">{{ 'Edit Post' if editing else ('Duplicate Post' if duplicate else 'Create Post') }}</div>
+      <div class="colhead">
+        {{ 'Edit Post' if editing else ('Duplicate Post' if duplicate else 'Create Post') }}
+        <button type="button" class="btn simple sm preview-toggle" data-preview-toggle aria-expanded="false">Preview</button>
+        <button type="button" class="mclose" data-close title="Close">{{ i.close() }}</button>
+      </div>
       <div class="scroll">
         <div id="form-error"></div>
 
@@ -17,7 +21,7 @@
         <div class="picks" data-picks>
           {% for a in accounts if not a.disabled %}
           <label class="pick {% if a.status != 'ok' %}reauth{% endif %}" title="{{ a.name }}{% if a.customer %} · {{ a.customer }}{% endif %}{% if a.status != 'ok' %} (reconnect needed){% endif %}">
-            <input type="checkbox" name="accounts" value="{{ a.id }}" data-platform="{{ a.platform }}" data-name="{{ a.name }}" data-avatar="{{ a.avatar_url or '' }}" data-customer="{{ a.customer_id or '' }}"
+            <input type="checkbox" name="accounts" aria-label="{{ a.name }} ({{ a.platform }})" value="{{ a.id }}" data-platform="{{ a.platform }}" data-name="{{ a.name }}" data-avatar="{{ a.avatar_url or '' }}" data-customer="{{ a.customer_id or '' }}"
               {% if a.id in sel %}checked{% endif %} {% if a.status != 'ok' %}disabled{% endif %}>
             {{ m.pic(a) }}{{ m.badge(a.platform) }}
           </label>
@@ -127,7 +131,7 @@
               <label class="checkrow"><input type="checkbox" name="tt_stitch" {% if tt.allow_stitch is not defined or tt.allow_stitch %}checked{% endif %}> Allow Stitch</label>
             </div>
             {% endif %}
-            <div class="note-box">The video goes to your <b>TikTok inbox</b> (TikTok only allows that for apps that haven't passed its audit). Open the TikTok app, tap the notification, paste the caption (use <b>Copy caption</b> on the post) and publish. Max 5 waiting videos per account per day, up to 4 GB each.</div>
+            <div class="note-box" data-inbox-note>The video goes to your <b>TikTok inbox</b> (TikTok only allows that for apps that haven't passed its audit). Open the TikTok app, tap the notification, paste the caption (use <b>Copy caption</b> on the post) and publish. Max 5 waiting videos per account per day, up to 4 GB each.</div>
           </div>
         </details>
 {% set fb = (post.targets|selectattr('platform', 'equalto', 'facebook')|first).settings if post and post.targets|selectattr('platform', 'equalto', 'facebook')|list else {} %}
@@ -140,7 +144,7 @@
                 <option value="story" {% if fb.post_type == 'story' %}selected{% endif %}>Story</option>
               </select></div>
             <div data-fb-nonstory>
-              <div class="field"><label>Embedded URL (only for text Post)</label>
+              <div class="field"><label>Embedded URL</label>
                 <input class="input" name="fb_url" type="url" placeholder="https://…" value="{{ fb.url or '' }}" data-fb-url></div>
               <div class="field"><label>Video Title (only for video Post)</label>
                 <input class="input" name="fb_title" maxlength="255" placeholder="Leave empty to use the title above" value="{{ fb.title or '' }}"></div>
@@ -168,7 +172,7 @@
   </div>
   <div class="bottombar">
     {% if editing %}
-    <button type="button" class="btn danger-text" hx-post="/posts/{{ post.id }}/delete" hx-swap="none" hx-confirm="Are you sure you want to delete this post?">{{ i.trash() }}<span>Delete Post</span></button>
+    <button type="button" class="btn danger-text" aria-label="Delete post" hx-post="/posts/{{ post.id }}/delete" hx-swap="none" hx-confirm="Are you sure you want to delete this post?">{{ i.trash() }}<span>Delete Post</span></button>
     {% endif %}
     <div class="spacer"></div>
     <div class="dp-wrap" data-datepicker>

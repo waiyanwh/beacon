@@ -40,6 +40,21 @@ struct Due {
     state: String,
 }
 
+// The due list is a snapshot. Recheck the target before loading its content so
+// an intervening edit, cancellation or channel disable cannot publish stale work.
+fn claim(c: &rusqlite::Connection, due: &Due) -> rusqlite::Result<bool> {
+    let changed = c.execute(
+        "UPDATE post_targets SET state=CASE WHEN state='processing' THEN state ELSE 'uploading' END,
+                next_retry_at=NULL, updated_at=?4
+         WHERE id=?1 AND account_id=?2 AND state=?3
+           AND account_id IN (SELECT id FROM accounts WHERE status='ok' AND disabled=0)
+           AND ((state='scheduled' AND run_at<=?4)
+             OR (state IN ('uploading','publishing','processing') AND COALESCE(next_retry_at,0)<=?4))",
+        rusqlite::params![due.target_id, due.account_id, due.state, now()],
+    )?;
+    Ok(changed == 1)
+}
+
 async fn tick(
     st: &AppState,
     uploads: &Arc<Semaphore>,
@@ -52,7 +67,7 @@ async fn tick(
         .call(move |c| {
             let mut s = c.prepare(
                 "SELECT t.id, t.account_id, t.state FROM post_targets t JOIN accounts a ON a.id=t.account_id
-                 WHERE a.status='ok' AND (
+                 WHERE a.status='ok' AND a.disabled=0 AND (
                    (t.state='scheduled' AND t.run_at <= ?1)
                    OR (t.state IN ('uploading','publishing','processing') AND COALESCE(t.next_retry_at,0) <= ?1))
                  ORDER BY t.run_at, t.id LIMIT 50",
@@ -77,8 +92,11 @@ async fn tick(
             }
             match uploads.clone().try_acquire_owned() {
                 Ok(p) => Some(p),
-                Err(_) => break, // all upload slots busy
+                Err(_) => continue, // polls do not need an upload slot
             }
+        };
+        let Some(d) = st.db.call(move |c| Ok(claim(c, &d)?.then_some(d))).await? else {
+            continue;
         };
         running.lock().await.insert(d.target_id);
         if !polling {
@@ -209,16 +227,6 @@ pub(crate) async fn run_target(st: &AppState, target_id: i64, polling: bool) -> 
         }
     };
     tracing::info!("target {target_id}: {} -> {} ({})", if polling { "polling" } else { "publishing" }, job.account.name, job.account.platform);
-    if !polling {
-        set_state(
-            st,
-            target_id,
-            "UPDATE post_targets SET state='uploading', next_retry_at=NULL, updated_at=?2 WHERE id=?1",
-            vec![v(now())],
-        )
-        .await?;
-    }
-
     let res = if polling { platform::poll(st, &job).await } else { platform::publish(st, &job).await };
 
     match res {
@@ -360,6 +368,15 @@ async fn backup(st: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
+// A draft without channels still owns its media, including custom thumbnails.
+const EXPIRED_MEDIA: &str = "SELECT m.id FROM media m
+    WHERE m.state='ready'
+      AND EXISTS (SELECT 1 FROM posts p WHERE p.media_id=m.id OR p.thumbnail_media_id=m.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM posts p LEFT JOIN post_targets x ON x.post_id=p.id
+        WHERE (p.media_id=m.id OR p.thumbnail_media_id=m.id)
+          AND (x.id IS NULL OR x.state NOT IN ('published','inbox_sent','canceled') OR COALESCE(x.published_at, x.updated_at) > ?1))";
+
 async fn cleanup(st: &AppState) -> anyhow::Result<()> {
     if let Err(e) = backup(st).await {
         tracing::warn!("backup: {e:#}");
@@ -371,15 +388,7 @@ async fn cleanup(st: &AppState) -> anyhow::Result<()> {
         .call(move |c| {
             let mut done = vec![];
             if days > 0 {
-                let mut s = c.prepare(
-                    "SELECT m.id FROM media m
-                     WHERE m.state='ready'
-                       AND EXISTS (SELECT 1 FROM posts p WHERE p.media_id=m.id OR p.thumbnail_media_id=m.id)
-                       AND NOT EXISTS (
-                         SELECT 1 FROM posts p JOIN post_targets x ON x.post_id=p.id
-                         WHERE (p.media_id=m.id OR p.thumbnail_media_id=m.id)
-                           AND (x.state NOT IN ('published','inbox_sent','canceled') OR COALESCE(x.published_at, x.updated_at) > ?1))",
-                )?;
+                let mut s = c.prepare(EXPIRED_MEDIA)?;
                 done = s.query_map([t - days * 86400], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
             }
             let mut s = c.prepare("SELECT id FROM media WHERE state='uploading' AND updated_at < ?1 AND created_at < ?1")?;
@@ -421,4 +430,49 @@ async fn cleanup(st: &AppState) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn claim_rechecks_queue_before_publish() -> anyhow::Result<()> {
+    let db = crate::db::Db::open(std::path::Path::new(":memory:"))?;
+    db.blocking(|c| {
+        c.execute_batch(
+            "INSERT INTO accounts(platform,external_id,name,created_at,updated_at) VALUES('facebook','p','Page',0,0);
+             INSERT INTO posts(caption,created_at,updated_at) VALUES('test',0,0);
+             INSERT INTO post_targets(post_id,account_id,state,run_at,created_at,updated_at) VALUES(1,1,'scheduled',0,0,0);",
+        )?;
+        let due = Due { target_id: 1, account_id: 1, state: "scheduled".into() };
+        c.execute("UPDATE post_targets SET state='canceled'", [])?;
+        assert!(!claim(c, &due)?);
+        c.execute("UPDATE post_targets SET state='scheduled', run_at=?1", [now() + 3600])?;
+        assert!(!claim(c, &due)?);
+        c.execute("UPDATE post_targets SET run_at=0", [])?;
+        c.execute("UPDATE accounts SET disabled=1", [])?;
+        assert!(!claim(c, &due)?);
+        c.execute("UPDATE accounts SET disabled=0", [])?;
+        assert!(claim(c, &due)?);
+        assert!(!claim(c, &due)?);
+        Ok(())
+    })
+}
+
+#[test]
+fn retention_protects_media_in_drafts_without_channels() -> anyhow::Result<()> {
+    let db = crate::db::Db::open(std::path::Path::new(":memory:"))?;
+    db.blocking(|c| {
+        c.execute_batch(
+            "INSERT INTO media(id,filename,path,size,state,created_at,updated_at) VALUES('m','v','v',10,'ready',0,0);
+             INSERT INTO posts(media_id,created_at,updated_at) VALUES('m',0,0);",
+        )?;
+        let mut expired = c.prepare(EXPIRED_MEDIA)?;
+        assert!(!expired.exists([100])?);
+        c.execute_batch(
+            "INSERT INTO accounts(platform,external_id,name,created_at,updated_at) VALUES('facebook','p','Page',0,0);
+             INSERT INTO post_targets(post_id,account_id,state,published_at,created_at,updated_at) VALUES(1,1,'published',1,0,1);",
+        )?;
+        assert!(expired.exists([100])?);
+        c.execute("INSERT INTO posts(thumbnail_media_id,created_at,updated_at) VALUES('m',0,0)", [])?;
+        assert!(!expired.exists([100])?);
+        Ok(())
+    })
 }
