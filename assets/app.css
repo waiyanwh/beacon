@@ -1,5 +1,7 @@
 /* Beacon: dark UI modelled on Postiz */
 @font-face { font-family: "Plus Jakarta Sans"; src: url(/assets/fonts/PlusJakartaSans.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+/* Myanmar: never leave ရု, ကြ etc. to whatever fallback font the device has (some shape them wrong). Fetched only when a page has Myanmar text. */
+@font-face { font-family: "Noto Sans Myanmar"; src: url(/assets/fonts/NotoSansMyanmar.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+1000-109F, U+200C-200D, U+25CC, U+A92E, U+A9E0-A9FE, U+AA60-AA7F, U+116D0-116E3; }
 
 :root {
   --bg:#0e0e0e; --panel:#1a1919; --line:#212121; --settings:#242323; --col:#2c2b2b; --box-hover:#201f1f;
@@ -11,7 +13,7 @@
   --danger:#ff3f3f; --danger-soft:#f97066; --error-ring:#ef4444; --error-text:#f87171; --ok-ring:#22c55e;
   --warn:#fec84b; --toast-ok:#6ce9a6;
   --backdrop:rgba(65,64,66,.3); --menu-shadow:0 8px 30px 0 rgba(0,0,0,.5);
-  --font:"Plus Jakarta Sans","Helvetica Neue",Helvetica,Arial,sans-serif;
+  --font:"Plus Jakarta Sans","Noto Sans Myanmar","Helvetica Neue",Helvetica,Arial,sans-serif;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
