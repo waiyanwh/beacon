@@ -1,12 +1,18 @@
 {% import "icons.html" as i %}
 {% import "macros.html" as m %}
-{% set sel = post.targets|map(attribute='account_id')|list if post else ([preselect] if preselect else (focus or [])) %}
+{% set selectable = post.targets|rejectattr('state', 'equalto', 'canceled')|list if post else [] %}
+{% set sel = selectable|map(attribute='account_id')|list if post else ([preselect] if preselect else (focus or [])) %}
 {% set tmap = {} %}
 <div class="editor-overlay" data-modal data-editor-root>
 <form class="editor" data-editor
       hx-post="{{ '/posts/' ~ post.id if editing else '/posts' }}" hx-swap="none"
       data-media-id="{{ post.media.id if post and post.media else '' }}">
   <input type="hidden" name="tz" value="{{ tz }}" data-tz>
+  {% if editing %}
+  {% for t in post.targets if t.state == 'canceled' %}
+  <input type="hidden" name="seen_canceled" value="{{ t.id }}">
+  {% endfor %}
+  {% endif %}
   <div class="cols">
     <div class="left">
       <div class="colhead">
@@ -82,7 +88,8 @@
           </div>
         </div>
 
-        {% set yt = (post.targets|selectattr('platform', 'equalto', 'youtube')|first).settings if post and post.targets|selectattr('platform', 'equalto', 'youtube')|list else {} %}
+        {% set settings_targets = (selectable + (post.targets|selectattr('state', 'equalto', 'canceled')|list)) if post else [] %}
+        {% set yt = (settings_targets|selectattr('platform', 'equalto', 'youtube')|first).settings if post and settings_targets|selectattr('platform', 'equalto', 'youtube')|list else {} %}
         <details class="prov-settings" data-prov="youtube" hidden>
           <summary class="settings-bar"><span style="flex:1">YouTube Settings</span>{{ i.chev_down() }}</summary>
           <div class="settings-panel">
@@ -108,7 +115,7 @@
             <div class="small muted">The text above becomes the video description. Vertical videos under 3 minutes become Shorts automatically.</div>
           </div>
         </details>
-        {% set tt = (post.targets|selectattr('platform', 'equalto', 'tiktok')|first).settings if post and post.targets|selectattr('platform', 'equalto', 'tiktok')|list else {} %}
+        {% set tt = (settings_targets|selectattr('platform', 'equalto', 'tiktok')|first).settings if post and settings_targets|selectattr('platform', 'equalto', 'tiktok')|list else {} %}
         <details class="prov-settings" data-prov="tiktok" hidden open>
           <summary class="settings-bar"><span style="flex:1">TikTok Settings</span>{{ i.chev_down() }}</summary>
           <div class="settings-panel">
@@ -134,7 +141,7 @@
             <div class="note-box" data-inbox-note>The video goes to your <b>TikTok inbox</b> (TikTok only allows that for apps that haven't passed its audit). Open the TikTok app, tap the notification, paste the caption (use <b>Copy caption</b> on the post) and publish. Max 5 waiting videos per account per day, up to 4 GB each.</div>
           </div>
         </details>
-{% set fb = (post.targets|selectattr('platform', 'equalto', 'facebook')|first).settings if post and post.targets|selectattr('platform', 'equalto', 'facebook')|list else {} %}
+{% set fb = (settings_targets|selectattr('platform', 'equalto', 'facebook')|first).settings if post and settings_targets|selectattr('platform', 'equalto', 'facebook')|list else {} %}
         <details class="prov-settings" data-prov="facebook" hidden open data-fb>
           <summary class="settings-bar"><span style="flex:1">Facebook Settings</span>{{ i.chev_down() }}</summary>
           <div class="settings-panel">

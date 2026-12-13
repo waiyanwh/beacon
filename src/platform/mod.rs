@@ -100,6 +100,7 @@ pub async fn publish(st: &AppState, job: &Job) -> Result<Outcome, PublishError> 
 
 pub async fn poll(st: &AppState, job: &Job) -> Result<Outcome, PublishError> {
     match job.account.platform.as_str() {
+        "youtube" => youtube::poll(st, job).await,
         "facebook" => facebook::poll(st, job).await,
         "tiktok" => tiktok::poll(st, job).await,
         _ => Ok(Outcome::Published {

@@ -166,6 +166,11 @@ async fn load_job(st: &AppState, target_id: i64) -> anyhow::Result<Option<(Job, 
         }
         _ => (String::new(), 0),
     };
+    // A corrupt YouTube checkpoint is not a brand-new upload. Pass a
+    // sentinel to the adapter so it can pause for an operator to reconcile.
+    let session = session.and_then(|s| {
+        serde_json::from_str(&s).ok().or_else(|| (account.platform == "youtube").then_some(serde_json::Value::Null))
+    });
     Ok(Some((
         Job {
             target_id,
@@ -178,7 +183,7 @@ async fn load_job(st: &AppState, target_id: i64) -> anyhow::Result<Option<(Job, 
             title,
             caption,
             settings: serde_json::from_str(&settings).unwrap_or_default(),
-            session: session.and_then(|s| serde_json::from_str(&s).ok()),
+            session,
             external_id: ext,
         },
         attempt,

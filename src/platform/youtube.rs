@@ -183,8 +183,8 @@ fn classify(status: StatusCode, body: &str, during: &str) -> PublishError {
     PublishError::Fail(msg)
 }
 
-async fn save_session(st: &AppState, target_id: i64, s: Option<&Session>) -> anyhow::Result<()> {
-    let v = s.map(|s| serde_json::to_string(s).unwrap());
+async fn save_session(st: &AppState, target_id: i64, s: &Session) -> anyhow::Result<()> {
+    let v = serde_json::to_string(s)?;
     st.db
         .call(move |c| {
             c.execute("UPDATE post_targets SET session_json=?2 WHERE id=?1", rusqlite::params![target_id, v])?;
@@ -262,7 +262,12 @@ async fn handle_put_response(res: reqwest::Response) -> Result<Probe, PublishErr
                 .unwrap_or(0);
             Ok(Probe::Offset(next))
         }
-        200 | 201 => Ok(Probe::Done(res.json().await?)),
+        200 | 201 => {
+            let video = res.json().await.map_err(|_| PublishError::Unknown(
+                "YouTube accepted the upload but its reply was unreadable. Check YouTube Studio before retrying.".into(),
+            ))?;
+            Ok(Probe::Done(video))
+        }
         404 | 410 => Ok(Probe::Dead),
         _ => {
             let body = res.text().await.unwrap_or_default();
@@ -321,6 +326,11 @@ async fn put_chunk(st: &AppState, token: &str, s: &Session, path: &std::path::Pa
 }
 
 pub async fn publish(st: &AppState, job: &Job) -> Result<Outcome, PublishError> {
+    // Retry may enter the upload path after a failed confirmation. Never upload
+    // another copy once YouTube has assigned an ID, even if local media is gone.
+    if let Some(id) = &job.external_id {
+        return processing(id);
+    }
     if job.media_kind != "video" {
         return Err(PublishError::Fail("YouTube needs a video.".into()));
     }
@@ -329,11 +339,17 @@ pub async fn publish(st: &AppState, job: &Job) -> Result<Outcome, PublishError> 
         return Err(PublishError::Fail("The video file changed or is incomplete on disk.".into()));
     }
 
-    let mut session: Option<Session> = job
-        .session
-        .as_ref()
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .filter(|s: &Session| s.size == job.media_size);
+    let mut session: Option<Session> = match &job.session {
+        Some(value) => Some(
+            serde_json::from_value::<Session>(value.clone())
+                .ok()
+                .filter(|s| s.size == job.media_size && !s.upload_uri.trim().is_empty())
+                .ok_or_else(|| PublishError::Unknown(
+                    "Cannot verify the saved YouTube upload session. Check YouTube Studio before starting another upload.".into(),
+                ))?,
+        ),
+        None => None,
+    };
     let mut net_errors = 0;
 
     loop {
@@ -343,7 +359,7 @@ pub async fn publish(st: &AppState, job: &Job) -> Result<Outcome, PublishError> 
             Some(s) => s,
             None => {
                 let s = init_session(st, &token, job).await?;
-                save_session(st, job.target_id, Some(&s)).await?;
+                save_session(st, job.target_id, &s).await?;
                 save_progress(st, job.target_id, 0).await;
                 s
             }
@@ -367,16 +383,20 @@ pub async fn publish(st: &AppState, job: &Job) -> Result<Outcome, PublishError> 
 
         loop {
             match state {
-                Probe::Done(v) => {
-                    save_session(st, job.target_id, None).await?;
-                    return finish(st, &token, job, v).await;
-                }
+                // Keep the session until the worker commits the remote ID and
+                // processing state. A crash before that write can still probe it.
+                Probe::Done(v) => return processing(v["id"].as_str().unwrap_or_default()),
                 Probe::Dead => {
-                    tracing::info!("youtube target {}: upload session expired, starting a new one", job.target_id);
-                    save_session(st, job.target_id, None).await?;
-                    break; // outer loop opens a new session
+                    return Err(PublishError::Unknown(
+                        "The YouTube upload session is no longer available. Check YouTube Studio before starting another upload.".into(),
+                    ));
                 }
                 Probe::Offset(off) => {
+                    if off >= s.size {
+                        return Err(PublishError::Unknown(
+                            "YouTube reported all bytes received without a video ID. Check YouTube Studio.".into(),
+                        ));
+                    }
                     save_progress(st, job.target_id, off).await;
                     // Token may age out during a long upload.
                     let token = accounts::access_token(st, &job.account).await?;
@@ -402,51 +422,66 @@ pub async fn publish(st: &AppState, job: &Job) -> Result<Outcome, PublishError> 
     }
 }
 
-async fn finish(st: &AppState, token: &str, job: &Job, video: serde_json::Value) -> Result<Outcome, PublishError> {
-    let id = video["id"]
-        .as_str()
-        .ok_or_else(|| PublishError::Unknown(format!("Upload finished but YouTube returned no id: {video}")))?
-        .to_string();
-    let url = format!("https://youtu.be/{id}");
-    let mut warnings = vec![];
-
-    if let Some(thumb) = &job.thumb_path {
-        match set_thumbnail(st, token, &id, thumb).await {
-            Ok(()) => {}
-            Err(e) => warnings.push(format!("Video posted, but the thumbnail was not set: {e:#}")),
-        }
+fn processing(id: &str) -> Result<Outcome, PublishError> {
+    if id.trim().is_empty() {
+        return Err(PublishError::Unknown(
+            "YouTube returned no video ID. Check YouTube Studio before retrying.".into(),
+        ));
     }
+    Ok(Outcome::Processing { external_id: id.to_owned(), url: Some(format!("https://youtu.be/{id}")) })
+}
 
-    // Detect the "unverified API project" private lock and rejected uploads.
-    let wanted = job.settings["privacy"].as_str().unwrap_or("public").to_string();
-    if let Ok(res) = st
-        .http
-        .get(format!("{}/videos?part=status&id={id}", api()))
-        .bearer_auth(token)
+/// Confirm the ID persisted by the worker, never the upload session. Optional
+/// thumbnail work comes last, so a crash cannot cause another video upload.
+pub async fn poll(st: &AppState, job: &Job) -> Result<Outcome, PublishError> {
+    let id = job.external_id.as_deref().filter(|id| !id.trim().is_empty()).ok_or_else(|| {
+        PublishError::Unknown("No YouTube video ID to confirm. Check YouTube Studio.".into())
+    })?;
+    let token = accounts::access_token(st, &job.account).await?;
+    let res = st.http
+        .get(format!("{}/videos", api()))
+        .query(&[("part", "status"), ("id", id)])
+        .bearer_auth(&token)
+        .timeout(Duration::from_secs(60))
         .send()
-        .await
-    {
-        if let Ok(v) = res.json::<serde_json::Value>().await {
-            let status = &v["items"][0]["status"];
-            let got = status["privacyStatus"].as_str().unwrap_or("");
-            if !got.is_empty() && got != wanted {
-                warnings.push(format!(
-                    "YouTube set this video to '{got}' instead of '{wanted}'. Videos uploaded by apps that have not passed Google's API audit are locked private."
-                ));
-            }
-            if status["uploadStatus"] == "rejected" || status["uploadStatus"] == "failed" {
-                warnings.push(format!(
-                    "YouTube {}: {}",
-                    status["uploadStatus"].as_str().unwrap_or(""),
-                    status["rejectionReason"].as_str().or(status["failureReason"].as_str()).unwrap_or("no reason given")
-                ));
-            }
+        .await?;
+    let http = res.status();
+    if !http.is_success() {
+        return Err(classify(http, &res.text().await.unwrap_or_default(), "status check"));
+    }
+    let v: serde_json::Value = res.json().await?;
+    let item = v["items"].as_array()
+        .and_then(|items| items.iter().find(|item| item["id"].as_str() == Some(id)))
+        .ok_or_else(|| PublishError::retry(format!("YouTube has not returned video {id} yet.")))?;
+    let status = &item["status"];
+    match status["uploadStatus"].as_str() {
+        Some("uploaded") => return processing(id),
+        Some(kind @ ("rejected" | "failed" | "deleted")) => {
+            let reason = status["rejectionReason"].as_str()
+                .or(status["failureReason"].as_str()).unwrap_or("no reason given");
+            return Err(PublishError::Fail(format!("YouTube {kind} video {id}: {reason}")));
         }
+        Some("processed") => {}
+        _ => return Err(PublishError::retry(format!("YouTube returned no recognized upload status for {id}."))),
     }
 
+    let mut warnings = vec![];
+    let wanted = job.settings["privacy"].as_str().filter(|p| !p.is_empty()).unwrap_or("public");
+    match status["privacyStatus"].as_str().filter(|s| !s.is_empty()) {
+        Some(got) if got != wanted => warnings.push(format!(
+            "YouTube set this video to '{got}' instead of '{wanted}'. Check its visibility in YouTube Studio."
+        )),
+        None => warnings.push("YouTube processed this video but did not confirm its visibility.".into()),
+        _ => {}
+    }
+    if let Some(thumb) = &job.thumb_path {
+        if let Err(e) = set_thumbnail(st, &token, id, thumb).await {
+            warnings.push(format!("Video posted, but the thumbnail was not set: {e:#}"));
+        }
+    }
     Ok(Outcome::Published {
-        external_id: id,
-        url: Some(url),
+        external_id: id.to_owned(),
+        url: Some(format!("https://youtu.be/{id}")),
         warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
     })
 }

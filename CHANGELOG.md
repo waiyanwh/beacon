@@ -10,6 +10,8 @@ All notable changes to Beacon. Versions follow [semantic versioning](https://sem
 
 ### Fixed
 
+- **Editing no longer reactivates canceled channels.** A canceled channel stays canceled unless it is explicitly selected again. Stale forms and edits that would silently drop an unavailable channel are rejected.
+- **YouTube waits for processing confirmation.** Beacon saves the video ID before clearing the upload session, checks that ID after a restart, and no longer marks a rejected or failed upload as published. If a session can't be verified, Beacon asks you to check YouTube Studio instead of starting another upload automatically.
 - **Post details window that couldn't be closed.** When a post failed or published while the calendar was open, the calendar's live refresh reused the chip's body as its header, and that element kept opening the post: the details window appeared inside the chip and came back on every click (Close, Delete, anything). The refresh now re-wires changed elements, and chips keep the same structure in every state.
 - **Posts stuck in "Uploading" can be cancelled or deleted.** A post waiting on a channel reconnect (or on a later retry) refused both; it can now be cancelled or deleted. Posts that are actually uploading are still protected.
 - **Facebook video "There was a problem with uploading your video" (6000/1363019).** When Facebook refuses the uploaded file handle, Beacon now uploads the video again with the Page's chunked upload and publishes that, instead of failing.

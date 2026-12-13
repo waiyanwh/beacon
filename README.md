@@ -45,7 +45,7 @@ Running several brands? Create a customer per brand and drag its channels onto i
 ### 📤 Big uploads that don't break
 Resumable uploads of any size, straight from the browser. A dropped connection, a closed laptop or a server restart just resumes where it stopped. Import from a URL too, and keep everything in a media library.
 
-### 🔁 Never posts twice
+### 🔁 Checks before retrying
 Each channel is published, polled and confirmed on its own, with automatic retries and backoff. If a platform never answers, Beacon checks before trying again, and when it can't tell, it asks you instead of guessing.
 
 </td>

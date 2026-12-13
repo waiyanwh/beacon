@@ -96,11 +96,21 @@ async fn yt_put(State(m): State<M>, h: HeaderMap, body: Bytes) -> Response {
         }
     }
 }
-async fn yt_status(axum::extract::RawQuery(q): axum::extract::RawQuery) -> Json<Value> {
-    if q.unwrap_or_default().contains("part=statistics") {
-        return Json(json!({"items": [{"id": "yt-video-1", "statistics": {"viewCount": "1234", "likeCount": "56", "commentCount": "7"}}]}));
+async fn yt_status(State(m): State<M>, axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>) -> Response {
+    if q.get("part").map(String::as_str) == Some("statistics") {
+        return Json(json!({"items": [{"id": "yt-video-1", "statistics": {"viewCount": "1234", "likeCount": "56", "commentCount": "7"}}]})).into_response();
     }
-    Json(json!({"items": [{"status": {"privacyStatus": "private", "uploadStatus": "uploaded"}}]}))
+    let id = q.get("id").expect("video ID");
+    bump(&m, "yt_status");
+    let status = match id.as_str() {
+        "yt-rejected" => json!({"uploadStatus": "rejected", "rejectionReason": "duplicate"}),
+        "yt-failed" => json!({"uploadStatus": "failed", "failureReason": "codec"}),
+        "yt-outage" => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        "yt-missing" => return Json(json!({"items": []})).into_response(),
+        "yt-video-1" if m.lock().unwrap().hits["yt_status"] == 1 => json!({"uploadStatus": "uploaded"}),
+        _ => json!({"privacyStatus": "private", "uploadStatus": "processed"}),
+    };
+    Json(json!({"items": [{"id":id, "status":status}]})).into_response()
 }
 async fn yt_channels() -> Json<Value> {
     Json(json!({"items": [{"statistics": {"subscriberCount": "5000", "viewCount": "90000", "videoCount": "42"}}]}))
@@ -439,6 +449,27 @@ async fn publishers_resume_and_deliver_exact_bytes() {
 
     // YouTube
     let t = add_target(&st, "youtube", "UC-test", None, &media).await;
+    crate::worker::run_target(&st, t, false).await.unwrap();
+    // Delivery checkpoint: no status request yet and the session still exists.
+    // After a restart, even a stale upload-path dispatch must only resume status.
+    st.db.blocking(|c| {
+        let durable: bool = c.query_row(
+            "SELECT state='processing' AND external_id='yt-video-1' AND session_json IS NOT NULL AND published_at IS NULL
+             FROM post_targets WHERE id=?1", [t], |r| r.get(0),
+        )?;
+        assert!(durable);
+        Ok(())
+    }).unwrap();
+    assert!(!m.lock().unwrap().hits.contains_key("yt_status"));
+    crate::worker::run_target(&st, t, false).await.unwrap();
+    crate::worker::run_target(&st, t, true).await.unwrap();
+    st.db.blocking(|c| {
+        let pending: bool = c.query_row(
+            "SELECT state='processing' AND published_at IS NULL FROM post_targets WHERE id=?1", [t], |r| r.get(0),
+        )?;
+        assert!(pending, "uploaded is not processed");
+        Ok(())
+    }).unwrap();
     let (state, ext, warn) = drive(&st, t).await;
     assert_eq!(state, "published", "youtube error: {warn:?}");
     assert_eq!(ext.as_deref(), Some("yt-video-1"));
@@ -446,6 +477,49 @@ async fn publishers_resume_and_deliver_exact_bytes() {
     assert!(m.lock().unwrap().yt_failed);
     assert!(m.lock().unwrap().yt == data, "YouTube bytes differ");
     assert_eq!(m.lock().unwrap().hits["yt_init"], 1, "no second upload session");
+
+    assert_eq!(m.lock().unwrap().hits["yt_status"], 2);
+    // Keep provider failures and temporary loss of visibility out of published.
+    for (remote, expected, detail) in [
+        ("yt-rejected", "failed", "duplicate"),
+        ("yt-failed", "failed", "codec"),
+        ("yt-outage", "processing", "503"),
+        ("yt-missing", "processing", "not returned"),
+    ] {
+        let target = add_target(&st, "youtube", "UC-test", None, &media).await;
+        st.db.blocking(|c| {
+            c.execute("UPDATE post_targets SET state='processing', external_id=?1 WHERE id=?2", rusqlite::params![remote, target])?;
+            Ok(())
+        }).unwrap();
+        crate::worker::run_target(&st, target, true).await.unwrap();
+        st.db.blocking(|c| {
+            let (state, err, published_at, id): (String, String, Option<i64>, String) = c.query_row(
+                "SELECT state, last_error, published_at, external_id FROM post_targets WHERE id=?1", [target],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+            assert_eq!(state, expected, "{remote}: {err}");
+            assert!(err.contains(detail), "{remote}: {err}");
+            assert!(published_at.is_none());
+            assert_eq!(id, remote);
+            Ok(())
+        }).unwrap();
+    }
+    // A corrupt or expired checkpoint must not silently start a fresh upload.
+    let base = m.lock().unwrap().base.clone();
+    for session in ["not-json".to_string(), json!({
+        "upload_uri": format!("{base}/yt-expired"),
+        "size": data.len(),
+    }).to_string()] {
+        let target = add_target(&st, "youtube", "UC-test", None, &media).await;
+        st.db.blocking(|c| {
+            c.execute("UPDATE post_targets SET state='uploading', session_json=?1 WHERE id=?2", rusqlite::params![session, target])?;
+            Ok(())
+        }).unwrap();
+        let (state, id, _) = drive(&st, target).await;
+        assert_eq!(state, "unknown");
+        assert!(id.is_none());
+    }
+    assert_eq!(m.lock().unwrap().hits["yt_init"], 1, "confirmation must not start a fresh upload");
 
     // Facebook
     let t = add_target(&st, "facebook", "page-1", Some("user-tok"), &media).await;

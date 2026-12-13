@@ -472,6 +472,8 @@ pub(crate) struct Draft {
     title: String,
     caption: String,
     accounts: Vec<Account>,
+    // Which canceled targets the editor actually displayed as unchecked.
+    seen_canceled: Vec<i64>,
     run_at: Option<i64>,
     pub(crate) action: String,
     per_account: HashMap<i64, (Option<String>, Option<String>, serde_json::Value)>,
@@ -659,7 +661,8 @@ pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<
         per_account.insert(a.id, (custom_title, custom_caption, settings));
     }
 
-    Ok(Draft { media_id, thumb_id, title, caption, accounts, run_at, action, per_account })
+    let seen_canceled = f.iter().filter(|(k, _)| k == "seen_canceled").filter_map(|(_, v)| v.parse().ok()).collect();
+    Ok(Draft { media_id, thumb_id, title, caption, accounts, seen_canceled, run_at, action, per_account })
 }
 
 pub(crate) async fn save(st: &AppState, existing: Option<i64>, d: Draft) -> anyhow::Result<i64> {
@@ -681,7 +684,30 @@ pub(crate) async fn save(st: &AppState, existing: Option<i64>, d: Draft) -> anyh
                         rusqlite::params![id, d.media_id, d.thumb_id, d.title, d.caption, d.run_at, t],
                     )?;
                     anyhow::ensure!(changed == 1, "This post no longer exists.");
-                    tx.execute("DELETE FROM post_targets WHERE post_id=?1", [id])?;
+                    // A disabled/reauth checkbox is never submitted. Refuse a lossy edit;
+                    // the owner can reconnect the channel or explicitly cancel it first.
+                    let unavailable: Option<String> = tx.query_row(
+                        "SELECT a.name FROM post_targets t JOIN accounts a ON a.id=t.account_id
+                         WHERE t.post_id=?1 AND t.state <> 'canceled' AND (a.disabled OR a.status <> 'ok') LIMIT 1",
+                        [id], |r| r.get(0),
+                    ).optional()?;
+                    if let Some(name) = unavailable {
+                        anyhow::bail!("{name} is unavailable. Enable or reconnect it, or cancel that channel before editing.");
+                    }
+                    tx.execute("DELETE FROM post_targets WHERE post_id=?1 AND state <> 'canceled'", [id])?;
+                    // Keep canceled rows, including their history. Only replace one if the
+                    // user checked it in a form that already knew about the cancellation.
+                    for a in &d.accounts {
+                        let canceled: Option<i64> = tx.query_row(
+                            "SELECT id FROM post_targets WHERE post_id=?1 AND account_id=?2 AND state='canceled'",
+                            rusqlite::params![id, a.id], |r| r.get(0),
+                        ).optional()?;
+                        if let Some(target) = canceled {
+                            anyhow::ensure!(d.seen_canceled.contains(&target),
+                                "{} was canceled while editing. Reopen this post to review its channels.", a.name);
+                            tx.execute("DELETE FROM post_targets WHERE id=?1", [target])?;
+                        }
+                    }
                     id
                 }
                 None => {
@@ -906,4 +932,63 @@ pub(crate) async fn reschedule(st: &AppState, id: i64, at: i64, activate: bool) 
     }
     st.wake.notify_one();
     Ok(())
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn edit_keeps_canceled_channels_unless_explicitly_reselected() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(format!("beacon-edit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir)?;
+        let mut cfg = crate::config::Config::from_env();
+        cfg.data_dir = dir.clone();
+        let db = crate::db::Db::open(std::path::Path::new(":memory:"))?;
+        db.blocking(|c| {
+            c.execute_batch(
+                "INSERT INTO accounts(id,platform,external_id,name,created_at,updated_at) VALUES
+                 (1,'facebook','a','Page A',0,0),(2,'facebook','b','Page B',0,0);
+                 INSERT INTO posts(id,caption,created_at,updated_at) VALUES(1,'Original',0,0);
+                 INSERT INTO post_targets(id,post_id,account_id,state,created_at,updated_at) VALUES
+                 (11,1,1,'scheduled',0,0),(12,1,2,'canceled',0,0);",
+            )?;
+            Ok(())
+        })?;
+        let st = AppState::new(cfg, db)?;
+        let editor = edit_form(State(st.clone()), CookieJar::new(), Path(1)).await.map_err(|e| anyhow::anyhow!(e.msg))?;
+        let body = axum::body::to_bytes(editor.into_body(), 1024 * 1024).await?;
+        let html = std::str::from_utf8(&body)?;
+        let selected = |account: &str| html.split(format!("value=\"{account}\" data-platform=").as_str())
+            .nth(1).unwrap().split('>').next().unwrap().contains("checked");
+        assert!(selected("1"));
+        assert!(!selected("2"));
+        assert!(html.contains("name=\"seen_canceled\" value=\"12\""));
+
+        let mut form = vec![("action".into(), "now".into()), ("caption".into(), "Edited".into()),
+                            ("accounts".into(), "1".into()), ("accounts".into(), "2".into())];
+        let stale = parse_form(&st, &form).await.unwrap();
+        assert!(save(&st, Some(1), stale).await.unwrap_err().to_string().contains("canceled"));
+        form.pop();
+        form.push(("seen_canceled".into(), "12".into()));
+        let edit = parse_form(&st, &form).await.unwrap();
+        save(&st, Some(1), edit).await?;
+        let count = |state: &str| st.db.blocking(|c| Ok(c.query_row(
+            "SELECT COUNT(*) FROM post_targets WHERE post_id=1 AND state=?1", [state], |r| r.get::<_, i64>(0),
+        )?));
+        assert_eq!(count("scheduled")?, 1);
+        assert_eq!(count("canceled")?, 1);
+
+        form.push(("accounts".into(), "2".into()));
+        save(&st, Some(1), parse_form(&st, &form).await.unwrap()).await?;
+        assert_eq!(count("scheduled")?, 2);
+        assert_eq!(count("canceled")?, 0);
+        st.db.blocking(|c| { c.execute("UPDATE accounts SET status='needs_reauth' WHERE id=2", [])?; Ok(()) })?;
+        form.pop();
+        let lossy = parse_form(&st, &form).await.unwrap();
+        assert!(save(&st, Some(1), lossy).await.unwrap_err().to_string().contains("unavailable"));
+        assert_eq!(count("scheduled")?, 2);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
 }
