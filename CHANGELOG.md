@@ -1,8 +1,8 @@
 # Changelog
 
-All notable changes to Beacon. Versions follow [semantic versioning](https://semver.org); Docker images are tagged with the version (`ghcr.io/waiyanwh/beacon:0.2.1`) and `latest`.
+All notable changes to Beacon. Versions follow [semantic versioning](https://semver.org); Docker images are tagged with the version (`ghcr.io/waiyanwh/beacon:0.3.0`) and `latest`.
 
-## Unreleased
+## 0.3.0 (2026-12-14)
 
 ### Added
 
