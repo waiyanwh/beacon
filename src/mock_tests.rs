@@ -1,4 +1,4 @@
-//! End-to-end publisher tests against a local fake of YouTube, Facebook and TikTok.
+//! End-to-end publisher tests against a local fake of YouTube, Facebook, TikTok and Telegram.
 //! Each fake injects a failure mid-upload, so these prove resume works and the
 //! bytes that arrive are exactly the file.
 
@@ -41,6 +41,13 @@ struct Mock {
     tt_total: u64,
     tt_chunk: u64,
     tt_chunks: u64,
+    /// (method, fields without the file, file bytes) of every Telegram send.
+    tg_sent: Vec<(String, HashMap<String, String>, Vec<u8>)>,
+    /// One-shot answers for the next Telegram send: "flood", "kicked", "gateway".
+    tg_next: Vec<&'static str>,
+    tg_updates: Vec<Value>,
+    tg_offsets: Vec<Option<i64>>,
+    tg_can_post: bool,
     hits: HashMap<String, u32>,
 }
 type M = Arc<Mutex<Mock>>;
@@ -302,6 +309,72 @@ async fn tt_status(State(m): State<M>) -> Json<Value> {
     Json(json!({"data": {"status": st}, "error": {"code": "ok"}}))
 }
 
+// ---------- Telegram ----------
+const TG_CHAT: i64 = -1001234567890;
+async fn tg(State(m): State<M>, Path((token, method)): Path<(String, String)>, req: axum::extract::Request) -> Response {
+    use axum::extract::FromRequest;
+    assert_eq!(token, "bot123:tg-secret");
+    let ok = |result: Value| Json(json!({"ok": true, "result": result})).into_response();
+    let multipart = req.headers().get("content-type").is_some_and(|v| v.to_str().unwrap().starts_with("multipart/form-data"));
+    let (mut fields, mut file) = (HashMap::new(), vec![]);
+    if multipart {
+        let mut mp = axum::extract::Multipart::from_request(req, &()).await.unwrap();
+        while let Some(f) = mp.next_field().await.unwrap() {
+            let name = f.name().unwrap_or("").to_string();
+            if let Some(file_name) = f.file_name().map(String::from) {
+                fields.insert("file_field".into(), name);
+                fields.insert("file_name".into(), file_name);
+                file = f.bytes().await.unwrap().to_vec();
+            } else {
+                fields.insert(name, f.text().await.unwrap());
+            }
+        }
+    } else {
+        let body = axum::body::to_bytes(req.into_body(), usize::MAX).await.unwrap();
+        let v: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
+        for (k, x) in v.as_object().cloned().unwrap_or_default() {
+            fields.insert(k, x.as_str().map(String::from).unwrap_or_else(|| x.to_string()));
+        }
+    }
+    let mut s = m.lock().unwrap();
+    match method.as_str() {
+        "getMe" => ok(json!({"id": 123, "is_bot": true, "first_name": "Beacon", "username": "beacon_test_bot"})),
+        "getChat" => {
+            assert_eq!(fields["chat_id"], TG_CHAT.to_string());
+            ok(json!({"id": TG_CHAT, "type": "channel", "title": "Test Channel"}))
+        }
+        "getChatMember" => {
+            assert_eq!(fields["user_id"], "123");
+            ok(json!({"status": "administrator", "user": {"id": 123}, "can_post_messages": s.tg_can_post}))
+        }
+        "getChatMemberCount" => ok(json!(321)),
+        "getUpdates" => {
+            let offset = fields.get("offset").and_then(|o| o.parse::<i64>().ok());
+            s.tg_offsets.push(offset);
+            let list: Vec<Value> = s.tg_updates.iter().filter(|u| u["update_id"].as_i64() >= offset).cloned().collect();
+            ok(json!(list))
+        }
+        "sendMessage" | "sendPhoto" | "sendVideo" => {
+            assert_eq!(fields["chat_id"], TG_CHAT.to_string());
+            match s.tg_next.pop() {
+                Some("flood") => return (StatusCode::TOO_MANY_REQUESTS, Json(json!({"ok": false, "error_code": 429,
+                    "description": "Too Many Requests: retry after 7", "parameters": {"retry_after": 7}}))).into_response(),
+                Some("kicked") => return (StatusCode::FORBIDDEN, Json(json!({"ok": false, "error_code": 403,
+                    "description": "Forbidden: bot was kicked from the channel chat"}))).into_response(),
+                // The post may or may not exist: Telegram's gateway answered instead of the API.
+                Some("gateway") => {
+                    s.tg_sent.push((method, fields, file));
+                    return (StatusCode::BAD_GATEWAY, "<html>502 Bad Gateway</html>").into_response();
+                }
+                _ => {}
+            }
+            s.tg_sent.push((method, fields, file));
+            ok(json!({"message_id": 40 + s.tg_sent.len(), "chat": {"id": TG_CHAT, "type": "channel", "title": "Test Channel"}}))
+        }
+        other => (StatusCode::NOT_FOUND, Json(json!({"ok": false, "error_code": 404, "description": format!("Not Found: {other}")}))).into_response(),
+    }
+}
+
 async fn start_mock() -> M {
     let m: M = Arc::new(Mutex::new(Mock::default()));
     let app = Router::new()
@@ -321,6 +394,7 @@ async fn start_mock() -> M {
         .route("/v2/post/publish/inbox/video/init/", post(tt_init))
         .route("/tt-up/1", put(tt_put))
         .route("/v2/post/publish/status/fetch/", post(tt_status))
+        .route("/{token}/{method}", post(tg))
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state(m.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -333,6 +407,7 @@ async fn start_mock() -> M {
             ("YOUTUBE_CLIENT_ID", "yt"), ("YOUTUBE_CLIENT_SECRET", "s"),
             ("FACEBOOK_APP_ID", "app-1"), ("FACEBOOK_APP_SECRET", "s"),
             ("TIKTOK_CLIENT_KEY", "tt"), ("TIKTOK_CLIENT_SECRET", "s"),
+            ("TELEGRAM_BOT_TOKEN", "123:tg-secret"),
         ] {
             std::env::set_var(k, v);
         }
@@ -627,6 +702,8 @@ async fn publishers_resume_and_deliver_exact_bytes() {
     let followers: Vec<i64> = a["channels"].as_array().unwrap().iter().filter_map(|c| c["followers"].as_i64()).collect();
     assert!(followers.contains(&5000) && followers.contains(&777), "{followers:?}");
 
+    telegram(&st, &m, &data).await;
+
     // YouTube refuses a text-only post cleanly.
     let t = add_target_with(&st, "youtube", "UC-test", None, None, "x", json!({})).await;
     let (state, _, err) = drive(&st, t).await;
@@ -634,6 +711,191 @@ async fn publishers_resume_and_deliver_exact_bytes() {
     assert!(err.unwrap_or_default().contains("needs a video"));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+async fn tg_state(st: &AppState, target: i64) -> (String, Option<String>, Option<String>, Option<i64>, Option<String>) {
+    st.db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT state, external_url, last_error, next_retry_at, session_json FROM post_targets WHERE id=?1",
+                [target],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?)
+        })
+        .await
+        .unwrap()
+}
+
+/// Telegram: connect by "/connect <code>", then text, photo and video posts, and every answer
+/// that must not lead to a second copy of the post.
+async fn telegram(st: &AppState, m: &M, data: &[u8]) {
+    use crate::platform::telegram;
+    let chat = TG_CHAT.to_string();
+    let sent = |m: &M| m.lock().unwrap().tg_sent.len();
+
+    // Connect: the command in the channel is found once, and read updates are confirmed.
+    m.lock().unwrap().tg_updates = vec![
+        json!({"update_id": 7, "message": {"text": "/connect 00000000", "chat": {"id": 55, "type": "private"}}}),
+        json!({"update_id": 8, "channel_post": {"text": "/connect a1b2c3d4", "chat": {"id": TG_CHAT, "type": "channel"}}}),
+    ];
+    assert_eq!(telegram::find_connect(st, "ffffffff").await.unwrap(), None);
+    assert_eq!(telegram::find_connect(st, "a1b2c3d4").await.unwrap(), None, "already confirmed updates are gone");
+    m.lock().unwrap().tg_updates.push(json!({"update_id": 9, "channel_post": {"text": "/connect a1b2c3d4", "chat": {"id": TG_CHAT, "type": "channel"}}}));
+    assert_eq!(telegram::find_connect(st, "a1b2c3d4").await.unwrap(), Some(TG_CHAT));
+    assert_eq!(m.lock().unwrap().tg_offsets, vec![None, Some(9), Some(9)]);
+
+    // A bot without the "Post messages" right is refused with instructions; with it the channel connects.
+    let refused = telegram::check_chat(st, &chat).await.unwrap_err().to_string();
+    assert!(refused.contains("Post messages") && refused.contains("@beacon_test_bot"), "{refused}");
+    m.lock().unwrap().tg_can_post = true;
+    let found = telegram::check_chat(st, &chat).await.unwrap();
+    assert_eq!((found.external_id.as_str(), found.name.as_str(), found.username.as_deref()), (chat.as_str(), "Test Channel", None));
+    let account = accounts::upsert(st, "telegram", found).await.unwrap();
+    let add = |media: Option<&'static str>, caption: &'static str| async move {
+        let media = media.map(String::from);
+        st.db
+            .call(move |c| {
+                c.execute("INSERT INTO posts(media_id,title,caption,scheduled_at,created_at,updated_at) VALUES(?1,'Title',?2,0,0,0)", rusqlite::params![media, caption])?;
+                let pid = c.last_insert_rowid();
+                c.execute("INSERT INTO post_targets(post_id,account_id,state,run_at,created_at,updated_at) VALUES(?1,?2,'scheduled',0,0,0)", [pid, account])?;
+                Ok(c.last_insert_rowid())
+            })
+            .await
+            .unwrap()
+    };
+
+    // Text post: a private channel gets a t.me/c link.
+    let t = add(None, "Hello မင်္ဂလာပါ").await;
+    let (state, ext, err) = drive(st, t).await;
+    assert_eq!(state, "published", "telegram text: {err:?}");
+    assert_eq!(ext.as_deref(), Some("41"));
+    assert_eq!(tg_state(st, t).await.1.as_deref(), Some("https://t.me/c/1234567890/41"));
+    {
+        let s = m.lock().unwrap();
+        assert_eq!(s.tg_sent[0].0, "sendMessage");
+        assert_eq!(s.tg_sent[0].1["text"], "Hello မင်္ဂလာပါ");
+    }
+
+    // Photo with a caption.
+    let t = add(Some("i1"), "A photo").await;
+    let (state, _, err) = drive(st, t).await;
+    assert_eq!(state, "published", "telegram photo: {err:?}");
+    {
+        let s = m.lock().unwrap();
+        let (method, f, bytes) = &s.tg_sent[1];
+        assert_eq!((method.as_str(), f["file_field"].as_str(), f["file_name"].as_str(), f["caption"].as_str()), ("sendPhoto", "photo", "photo.jpg", "A photo"));
+        assert_eq!(bytes.len(), 300000);
+    }
+
+    // Telegram's own limits are checked before anything is sent: 70 MB is over the 50 MB bot limit.
+    let t = add(Some("m1"), "Too big").await;
+    let (state, _, err) = drive(st, t).await;
+    assert_eq!(state, "failed");
+    assert!(err.unwrap_or_default().contains("50 MB"));
+    let t = add(Some("i1"), Box::leak("x".repeat(1025).into_boxed_str())).await;
+    let (state, _, err) = drive(st, t).await;
+    assert_eq!(state, "failed");
+    assert!(err.unwrap_or_default().contains("1,024"));
+    assert_eq!(sent(m), 2, "refused posts never reach Telegram");
+
+    // Video: exact bytes, streaming flag, no caption field when there is no text.
+    let small = &data[..3 * 1024 * 1024 + 7];
+    let path = st.cfg.media_dir().join("small.mp4");
+    std::fs::write(&path, small).unwrap();
+    let (p, n) = (path.to_string_lossy().to_string(), small.len() as i64);
+    st.db
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO media(id,filename,path,size,mime,kind,width,height,duration,state,created_at,updated_at)
+                 VALUES('m2','small.mp4',?1,?2,'video/mp4','video',1080,1920,12.4,'ready',0,0)",
+                rusqlite::params![p, n],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let t = add(Some("m2"), "").await;
+    let (state, _, err) = drive(st, t).await;
+    assert_eq!(state, "published", "telegram video: {err:?}");
+    {
+        let s = m.lock().unwrap();
+        let (method, f, bytes) = &s.tg_sent[2];
+        assert_eq!((method.as_str(), f["file_name"].as_str(), f["supports_streaming"].as_str()), ("sendVideo", "video.mp4", "true"));
+        assert_eq!((f["width"].as_str(), f["height"].as_str(), f["duration"].as_str()), ("1080", "1920", "12"));
+        assert!(!f.contains_key("caption"));
+        assert!(bytes == small, "Telegram bytes differ");
+    }
+
+    // Flood control: Telegram created nothing, so Beacon waits the time it was told and sends once.
+    m.lock().unwrap().tg_next = vec!["flood"];
+    let t = add(None, "After the flood").await;
+    crate::worker::run_target(st, t, false).await.unwrap();
+    let (state, _, _, retry_at, session) = tg_state(st, t).await;
+    assert_eq!(state, "uploading");
+    assert!(retry_at.unwrap() >= now() + 7 && session.is_none());
+    let (state, _, _) = drive(st, t).await;
+    assert_eq!(state, "published");
+    assert_eq!(sent(m), 4);
+
+    // An answer that proves nothing (502 from the gateway): never sent again without a person.
+    m.lock().unwrap().tg_next = vec!["gateway"];
+    let t = add(None, "Maybe posted").await;
+    let (state, _, err) = drive(st, t).await;
+    assert_eq!(state, "unknown");
+    assert!(err.unwrap_or_default().contains("Mark published"));
+    assert_eq!(sent(m), 5);
+    // Retry is the owner's decision to send it again.
+    assert!(crate::posts::retry(State(st.clone()), Path(t)).await.is_ok());
+    let (state, _, _) = drive(st, t).await;
+    assert_eq!(state, "published");
+    assert_eq!(sent(m), 6);
+
+    // Beacon stopped between sending and recording: the next run must not send again.
+    let t = add(None, "Interrupted").await;
+    st.db
+        .call(move |c| {
+            c.execute("UPDATE post_targets SET state='uploading', session_json=?2 WHERE id=?1", rusqlite::params![t, json!({"sent_at": now()}).to_string()])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let (state, _, _) = drive(st, t).await;
+    assert_eq!(state, "unknown");
+    assert_eq!(sent(m), 6, "an interrupted send is not repeated");
+    assert!(crate::posts::cancel(State(st.clone()), Path(t)).await.is_ok());
+
+    // Bot removed from the channel: the channel asks to be reconnected and the post waits.
+    m.lock().unwrap().tg_next = vec!["kicked"];
+    let t = add(None, "After reconnect").await;
+    crate::worker::run_target(st, t, false).await.unwrap();
+    let acc = accounts::get(st, account).await.unwrap().unwrap();
+    assert_eq!(acc.status, "needs_reauth");
+    assert!(acc.status_detail.unwrap_or_default().contains("Post messages"));
+    assert_ne!(tg_state(st, t).await.0, "failed");
+    let again = telegram::check_chat(st, &chat).await.unwrap();
+    assert_eq!(accounts::upsert(st, "telegram", again).await.unwrap(), account, "reconnecting keeps the same channel");
+    crate::worker::run_target(st, t, false).await.unwrap();
+    assert_eq!(tg_state(st, t).await.0, "published");
+    assert_eq!(sent(m), 7);
+
+    // The editor applies the same limits before a post is saved.
+    let form = |media: Option<&str>, text: &str| {
+        let mut f: Vec<(String, String)> = vec![("action".into(), "now".into()), ("accounts".into(), account.to_string()), ("caption".into(), text.into())];
+        if let Some(id) = media {
+            f.push(("media_id".into(), id.into()));
+        }
+        f
+    };
+    assert!(crate::posts::parse_form(st, &form(None, "Hi")).await.is_ok());
+    assert!(crate::posts::parse_form(st, &form(None, "")).await.err().unwrap().contains("Write something"));
+    assert!(crate::posts::parse_form(st, &form(Some("m1"), "Hi")).await.err().unwrap().contains("50 MB"));
+    assert!(crate::posts::parse_form(st, &form(Some("m2"), &"x".repeat(1025))).await.err().unwrap().contains("1,024"));
+    assert!(crate::posts::parse_form(st, &form(Some("m2"), "Hi")).await.is_ok());
+
+    // Analytics: the member count is the one number a bot can read.
+    crate::analytics::refresh(st, true).await;
+    let a = crate::analytics::summary(st, Some(account), 30).await.unwrap();
+    assert!(a["channels"].as_array().unwrap().iter().any(|c| c["followers"] == 321), "{a}");
 }
 
 #[tokio::test]

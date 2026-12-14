@@ -4,7 +4,7 @@
 
 1. [Installation](installation.md): run Beacon with Docker (or build it from source).
 2. [Reverse proxy & HTTPS](reverse-proxy.md): put it on your domain with Caddy, nginx or a Cloudflare Tunnel.
-3. [Connecting channels](platforms/README.md): create the developer apps for [YouTube](platforms/youtube.md), [Facebook Pages](platforms/facebook.md) and [TikTok](platforms/tiktok.md).
+3. [Connecting channels](platforms/README.md): create the developer apps for [YouTube](platforms/youtube.md), [Facebook Pages](platforms/facebook.md) and [TikTok](platforms/tiktok.md), or the bot for [Telegram](platforms/telegram.md).
 
 **Using Beacon**
 
@@ -20,7 +20,7 @@
 
 ## Concepts in one minute
 
-- **Channel**: a connected YouTube channel, Facebook Page or TikTok account. You can connect as many as you like, including several of each.
+- **Channel**: a connected YouTube channel, Facebook Page, TikTok account, or Telegram channel or group. You can connect as many as you like, including several of each.
 - **Customer**: an optional group of channels, usually one brand or client. A channel belongs to at most one customer.
 - **Post**: one piece of content (a video, a photo, or text) with a time, sent to one or more channels. Each channel gets its own text if you want.
 - **Target**: one channel of a post. Targets are published independently: if YouTube fails and Facebook succeeds, only YouTube is retried.

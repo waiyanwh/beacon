@@ -106,6 +106,8 @@ Every tool carries a full JSON schema and description, so agents discover the de
 }
 ```
 
+Telegram channels need no settings block: they get `text` plus the media, and ignore `title`. With a photo or video the text must fit in 1,024 characters; use `per_channel` to give Telegram a shorter one.
+
 Instead of `channel_ids` you can give `"customer": "Green Fork"` to post to every channel of that customer that is ready (not disabled, not waiting for a reconnect).
 
 ## Example prompts

@@ -50,7 +50,7 @@ pub async fn list(st: &AppState) -> Result<Vec<Account>> {
         .call(|c| {
             let mut s = c.prepare(&format!(
                 "SELECT {COLS} FROM {FROM} ORDER BY cu.name IS NOT NULL, cu.name COLLATE NOCASE,
-                   CASE a.platform WHEN 'youtube' THEN 0 WHEN 'facebook' THEN 1 ELSE 2 END, a.name COLLATE NOCASE"
+                   CASE a.platform WHEN 'youtube' THEN 0 WHEN 'facebook' THEN 1 WHEN 'tiktok' THEN 2 ELSE 3 END, a.name COLLATE NOCASE"
             ))?;
             let v = s.query_map([], row)?.collect::<Result<Vec<_>, _>>()?;
             Ok(v)

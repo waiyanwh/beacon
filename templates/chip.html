@@ -21,7 +21,7 @@
   </div>
   <div class="body {% if p.targets|length > 1 %}stacked{% endif %}" hx-get="{% if p.editable %}/posts/{{ p.id }}/edit{% else %}/posts/{{ p.id }}{% endif %}" hx-target="#modal-root">
     <div class="avs">
-      {% for t in p.targets[:6] %}<span class="av {{ t.state }}" title="{{ t.account_name }} · {{ {'youtube':'YouTube','facebook':'Facebook','tiktok':'TikTok'}[t.platform] or t.platform }}">{{ m.tpic(t) }}{{ m.badge(t.platform, 'pb') }}</span>{% endfor %}{% if p.targets|length > 6 %}<span class="more">+{{ p.targets|length - 6 }}</span>{% endif %}
+      {% for t in p.targets[:6] %}<span class="av {{ t.state }}" title="{{ t.account_name }} · {{ {'youtube':'YouTube','facebook':'Facebook','tiktok':'TikTok','telegram':'Telegram'}[t.platform] or t.platform }}">{{ m.tpic(t) }}{{ m.badge(t.platform, 'pb') }}</span>{% endfor %}{% if p.targets|length > 6 %}<span class="more">+{{ p.targets|length - 6 }}</span>{% endif %}
     </div>
     <div class="text">
       <div class="line">{% if p.status == 'draft' %}Draft: {% endif %}{{ p.title or p.caption or (p.media.filename if p.media else 'Untitled') }}</div>

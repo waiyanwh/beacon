@@ -1,6 +1,6 @@
 ---
 name: beacon
-description: Publish, schedule and track videos, photos and text on the user's YouTube channels, Facebook Pages and TikTok accounts through their self-hosted Beacon server (MCP tools named mcp__beacon__*), and read post analytics. Use whenever the user asks to post, upload, schedule, reschedule, cross-post, check whether something went out, or how posts are performing.
+description: Publish, schedule and track videos, photos and text on the user's YouTube channels, Facebook Pages, TikTok accounts and Telegram channels through their self-hosted Beacon server (MCP tools named mcp__beacon__*), and read post analytics. Use whenever the user asks to post, upload, schedule, reschedule, cross-post, check whether something went out, or how posts are performing.
 ---
 
 # Beacon: posting for the user
@@ -33,6 +33,7 @@ Beacon is the user's own self-hosted social media scheduler. Its MCP server (too
 - **YouTube**: needs a video. Title ≤ 100 characters (required: write one if the user didn't). Description ≤ 5,000. Privacy defaults to public; use `unlisted`/`private` when asked. Thumbnail: an image ≤ 2 MB via `thumbnail_media_id`.
 - **TikTok**: needs a video, caption ≤ 2,200. Unless the server has direct posting enabled, videos go to the **TikTok inbox**: the user must open the TikTok app and press post. Tell them so, with the caption ready to paste. At most 5 videos may wait in the inbox per day.
 - **Facebook Pages**: video, one photo, or text only. `facebook.post_type: "story"` for stories (photo/video, no text). `facebook.url` adds a link card to text posts. `background_preset_id` (from `list_facebook_backgrounds`) only for text-only posts ≤ 130 characters with no link. `facebook.first_comment` makes the Page comment on its own post once it is live (not stories).
+- **Telegram** (channels and groups): text only (≤ 4,096 characters), one photo (≤ 10 MB) or one video (≤ 50 MB unless the server says otherwise); with a photo or video the text must be ≤ 1,024 characters. No title, thumbnail or post statistics. Use `per_channel` to give Telegram a shorter text when the main one is too long.
 - Different text per platform → `per_channel` (e.g. hashtags on TikTok, a longer description on YouTube).
 - Write captions in the language the user writes to you in, unless they ask otherwise. Keep non-English text exactly as given.
 

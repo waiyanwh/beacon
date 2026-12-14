@@ -70,6 +70,8 @@ Platform logins don't last forever (Facebook user tokens about 60 days; TikTok r
 
 **TikTok says "Finish in TikTok".** That's inbox mode working as intended: open TikTok on your phone, tap the notification, and post. Then click **Mark published** in Beacon (or leave it, it's informational).
 
+**A Telegram channel asks to be reconnected.** The bot was removed from the channel or lost **Post Messages**. Give it back its rights, then **⋮ → Reconnect channel → Check again**. See [platforms/telegram.md](platforms/telegram.md).
+
 **A channel shows "Check manually".** Beacon sent the request but never got an answer, and couldn't find the post on the platform afterwards. Look at the channel: if the post is there, click **Mark published**; if not, click **Retry**. Beacon never retries these on its own, so nothing is posted twice.
 
 **Permission denied on `./data`.** The container fixes ownership on start; if you run the binary yourself, make sure its user can write to `BEACON_DATA`.

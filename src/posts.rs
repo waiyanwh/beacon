@@ -386,6 +386,7 @@ pub fn platforms_ctx(st: &AppState) -> serde_json::Value {
         {"id": "youtube", "name": "YouTube", "configured": st.cfg.youtube.is_some(), "note": "One login per channel. Pick the channel on Google's account chooser."},
         {"id": "facebook", "name": "Facebook Pages", "configured": st.cfg.facebook.is_some(), "note": "One login connects all your Pages."},
         {"id": "tiktok", "name": "TikTok", "configured": st.cfg.tiktok.is_some(), "note": "One login per TikTok account. Videos go to your TikTok inbox."},
+        {"id": "telegram", "name": "Telegram", "configured": st.cfg.telegram.is_some(), "note": "Channels and groups, through your own bot."},
     ])
 }
 
@@ -487,6 +488,7 @@ fn validate_content(platform: &str, kind: Option<&str>, caption: &str, settings:
         "facebook" if kind.is_none() && caption.trim().is_empty() && settings["url"].as_str().unwrap_or("").trim().is_empty() =>
             Err("Write something or add a link, photo or video to post on Facebook."),
         "facebook" if caption.chars().count() > 63206 => Err("Facebook posts can be at most 63,206 characters."),
+        "telegram" => crate::platform::telegram::check(kind, caption),
         _ => Ok(()),
     }
 }
@@ -651,6 +653,19 @@ pub(crate) async fn parse_form(st: &AppState, f: &[(String, String)]) -> Result<
                     "text_format_preset_id": field(f, "fb_bg").unwrap_or(""),
                     "first_comment": first_comment,
                 })
+            }
+            "telegram" => {
+                use crate::platform::telegram;
+                match &media {
+                    Some(m) if m.kind == "video" && m.size as u64 > telegram::max_video(st) => {
+                        return Err(format!("{}: {} This one is {}.", a.name, telegram::too_big(st), crate::app::filesize(m.size)));
+                    }
+                    Some(m) if m.kind == "image" && m.size as u64 > telegram::PHOTO_MAX => {
+                        return Err(format!("{}: Telegram accepts photos up to 10 MB; this one is {}.", a.name, crate::app::filesize(m.size)));
+                    }
+                    _ => {}
+                }
+                json!({})
             }
             _ => json!({}),
         };

@@ -6,7 +6,9 @@
       <button class="mclose" type="button" data-close>{{ i.close() }}</button>
       <div class="prov-grid">
         {% for p in platforms %}
-          {% if p.configured %}
+          {% if p.configured and p.id == 'telegram' %}
+          <a class="prov" href="/channels/telegram" hx-get="/channels/telegram" hx-target="#modal-root">
+          {% elif p.configured %}
           <a class="prov" href="/oauth/{{ p.id }}/start">
           {% else %}
           <div class="prov off" title="Add {{ p.id|upper }} keys to .env first">
@@ -17,7 +19,7 @@
           {% if p.configured %}</a>{% else %}</div>{% endif %}
         {% endfor %}
       </div>
-      <div class="small muted">You'll sign in on the platform's own page and come back here. To add several YouTube channels, repeat this once per channel.</div>
+      <div class="small muted">You'll sign in on the platform's own page and come back here. To add several YouTube channels, repeat this once per channel. Telegram connects through your bot instead of a login.</div>
     </div>
   </div>
 </div>

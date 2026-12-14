@@ -1,4 +1,5 @@
 pub mod facebook;
+pub mod telegram;
 pub mod tiktok;
 pub mod youtube;
 
@@ -19,6 +20,7 @@ pub fn host(real: &str) -> String {
     }
 }
 
+/// Platforms connected by an OAuth login. Telegram connects through its bot instead (pages::telegram_*).
 pub const PLATFORMS: &[&str] = &["youtube", "facebook", "tiktok"];
 
 #[derive(Debug)]
@@ -94,6 +96,7 @@ pub async fn publish(st: &AppState, job: &Job) -> Result<Outcome, PublishError> 
         "youtube" => youtube::publish(st, job).await,
         "facebook" => facebook::publish(st, job).await,
         "tiktok" => tiktok::publish(st, job).await,
+        "telegram" => telegram::publish(st, job).await,
         other => Err(PublishError::Fail(format!("Unknown platform {other}"))),
     }
 }

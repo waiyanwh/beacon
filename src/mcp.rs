@@ -83,7 +83,7 @@ async fn handle(st: &AppState, m: Value) -> Option<Value> {
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-const INSTRUCTIONS: &str = "Beacon schedules and publishes videos to YouTube, Facebook Pages and TikTok (TikTok goes to the creator's inbox). \
+const INSTRUCTIONS: &str = "Beacon schedules and publishes videos to YouTube, Facebook Pages, TikTok (TikTok goes to the creator's inbox) and Telegram channels or groups. \
 Typical flow: list_channels → put the video in the library (import_media_from_url, or get_upload_url and PUT the file) → wait until get_media says state=ready → create_post → get_post to follow progress. \
 Times are ISO 8601 with an offset, e.g. 2026-12-24T19:00:00+02:00. Posting is real: create_post with when=\"now\" publishes immediately; use when=\"draft\" if the user hasn't confirmed.";
 
@@ -93,7 +93,7 @@ pub fn tools() -> Value {
         {
             "name": "list_channels",
             "title": "List channels",
-            "description": "Connected YouTube channels, Facebook Pages and TikTok accounts with their ids, status (ok / needs reconnect), whether they are disabled, and the customer (brand) each belongs to, if any.",
+            "description": "Connected YouTube channels, Facebook Pages, TikTok accounts and Telegram channels or groups with their ids, status (ok / needs reconnect), whether they are disabled, and the customer (brand) each belongs to, if any.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": true }
         },
@@ -133,7 +133,7 @@ pub fn tools() -> Value {
         {
             "name": "create_post",
             "title": "Create post",
-            "description": "Create a post for one or more channels: publish now, schedule, or save as draft. YouTube and TikTok need a video; Facebook also takes a photo or text only. Same checks as the editor; errors explain what to fix.",
+            "description": "Create a post for one or more channels: publish now, schedule, or save as draft. YouTube and TikTok need a video; Facebook and Telegram also take a photo or text only. Telegram limits: video 50 MB, photo 10 MB, 1024 characters of text with media, 4096 without. Same checks as the editor; errors explain what to fix.",
             "inputSchema": { "type": "object", "required": ["when"], "properties": {
                 "channel_ids": id_arr,
                 "customer": { "type": "string", "description": "Instead of channel_ids: post to every ready channel of this customer (brand), by name as list_channels shows it" },

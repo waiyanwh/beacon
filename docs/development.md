@@ -17,7 +17,7 @@ Open http://localhost:4010. `BEACON_DISABLE_WORKER=1` keeps it from publishing a
 cargo test
 ```
 
-`src/mock_tests.rs` starts a fake YouTube, Facebook Graph and TikTok API on a local port (`BEACON_MOCK_BASE`) and runs the real publishers against it: resumable uploads with a failure injected mid-transfer (checking that the upload resumes and the bytes match exactly), single publish after an ambiguous error, Facebook text/link/photo/story flows, background preset fallback, the "Made with AI" label, the first comment, the chunked-upload fallback when Facebook refuses an upload handle, and analytics collection.
+`src/mock_tests.rs` starts a fake YouTube, Facebook Graph, TikTok and Telegram Bot API on a local port (`BEACON_MOCK_BASE`) and runs the real publishers against it: resumable uploads with a failure injected mid-transfer (checking that the upload resumes and the bytes match exactly), single publish after an ambiguous error, Facebook text/link/photo/story flows, background preset fallback, the "Made with AI" label, the first comment, the chunked-upload fallback when Facebook refuses an upload handle, and analytics collection.
 
 ## Layout
 
@@ -39,7 +39,8 @@ src/
 │   ├── mod.rs       OAuth start/callback, Job/Outcome/PublishError types
 │   ├── youtube.rs   resumable videos.insert, thumbnails, private-lock detection
 │   ├── facebook.rs  feed/photos/videos/stories, link cards, text backgrounds
-│   └── tiktok.rs    inbox upload and Direct Post
+│   ├── tiktok.rs    inbox upload and Direct Post
+│   └── telegram.rs  bot connect (/connect code), sendMessage/sendPhoto/sendVideo
 ├── analytics.rs     metrics collection (every 3 h) and the Analytics page
 ├── pages.rs         channels menu actions, customer windows, settings, legal pages
 ├── api.rs           API keys, /api/v1/media upload & import, MCP page

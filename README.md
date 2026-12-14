@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <b>Beacon</b> is a self-hosted social media scheduler for <b>YouTube</b>, <b>Facebook Pages</b> and <b>TikTok</b>.<br>
+  <b>Beacon</b> is a self-hosted social media scheduler for <b>YouTube</b>, <b>Facebook Pages</b>, <b>TikTok</b> and <b>Telegram</b>.<br>
   Upload once, schedule it everywhere, and let your AI agent do the posting through the built-in <b>MCP server</b>.<br>
   One small Rust binary, one SQLite file, no limits and no subscription.
 </p>
@@ -75,6 +75,7 @@ Self-hosted, single owner, no telemetry. Tokens are encrypted at rest (XChaCha20
 | <img src="assets/img/youtube.svg" height="14"> **YouTube** | Videos (Shorts included) | Title, description, privacy, category, tags, made for kids, notify subscribers, custom thumbnail |
 | <img src="assets/img/facebook.png" height="14"> **Facebook Pages** | Video, photo, text, link posts, stories | Coloured text backgrounds, link cards, video title, first comment, "Made with AI" label |
 | <img src="assets/img/tiktok.png" height="14"> **TikTok** | Videos | Inbox upload (finish in the app) or direct post, privacy, comments, duet, stitch |
+| <img src="assets/img/telegram.png" height="14"> **Telegram** | Video, photo, text to channels and groups | Posts through your own bot; no developer app or review |
 
 ## 🚀 Quick start
 
@@ -97,6 +98,7 @@ Then connect your channels. Each platform needs a free developer app that you cr
 | YouTube | [docs/platforms/youtube.md](docs/platforms/youtube.md) |
 | Facebook Pages | [docs/platforms/facebook.md](docs/platforms/facebook.md) |
 | TikTok | [docs/platforms/tiktok.md](docs/platforms/tiktok.md) |
+| Telegram | [docs/platforms/telegram.md](docs/platforms/telegram.md) |
 
 > [!TIP]
 > Just want to look around first?
@@ -145,7 +147,7 @@ Then just ask: *"Post this video to all my channels tomorrow at 7pm"*, *"What di
 | [Installation](docs/installation.md) | Docker, from source, updating |
 | [Configuration](docs/configuration.md) | Every setting in `.env` |
 | [Reverse proxy & HTTPS](docs/reverse-proxy.md) | Caddy, nginx, Cloudflare Tunnel |
-| [Connecting channels](docs/platforms/README.md) | YouTube, Facebook Pages, TikTok |
+| [Connecting channels](docs/platforms/README.md) | YouTube, Facebook Pages, TikTok, Telegram |
 | [Customers](docs/customers.md) | Group channels by brand, focus on one at a time |
 | [AI agents (MCP)](docs/mcp.md) | Tools, the skill file, uploads from your PC |
 | [HTTP API](docs/api.md) | Upload and import media with a key |
@@ -158,7 +160,7 @@ Rust ([axum](https://github.com/tokio-rs/axum) + [tokio](https://tokio.rs)), SQL
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. See [docs/development.md](docs/development.md) to get a dev server running in a minute; `cargo test` runs every publisher against a fake YouTube, Facebook and TikTok, including failures injected mid-upload.
+Issues and pull requests are welcome. See [docs/development.md](docs/development.md) to get a dev server running in a minute; `cargo test` runs every publisher against a fake YouTube, Facebook, TikTok and Telegram, including failures injected mid-upload.
 
 ## 📄 License
 

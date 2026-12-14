@@ -264,7 +264,7 @@
     if (copy) {
       const text = copy.getAttribute("data-copy");
       (navigator.clipboard?.writeText(text) || Promise.reject()).then(
-        () => toast("Caption copied. Paste it in TikTok."),
+        () => toast(copy.dataset.copyMsg || "Caption copied. Paste it in TikTok."),
         () => {
           const ta = el("textarea"); ta.value = text; document.body.append(ta); ta.select();
           document.execCommand("copy"); ta.remove(); toast("Caption copied.");
@@ -558,7 +558,9 @@
       const c = $("[data-count]", form);
       const n = [...(ta?.value || $("[data-caption]", form).value)].length;
       const plats = chosen().filter((p) => current === "global" || current === p.value).map((p) => p.dataset.platform);
-      const limit = plats.includes("tiktok") ? 2200 : plats.includes("youtube") || !plats.length ? 5000 : 63206;
+      // Telegram: 4096 for a text message, 1024 once a photo or video is attached.
+      const tg = plats.includes("telegram") ? ($('[data-card="video"]', form) ? 1024 : 4096) : Infinity;
+      const limit = Math.min(tg, plats.includes("tiktok") ? 2200 : plats.includes("youtube") || !plats.length ? 5000 : 63206);
       c.textContent = `${n} / ${limit}`;
       c.classList.toggle("over", n > limit);
     }
@@ -631,8 +633,7 @@
       if (p.dataset.platform === "facebook") return fbPreview(p, t, vid);
       const tt = p.dataset.platform === "tiktok";
       return el("div", { class: `pv-card ${tt ? "tt" : ""}` },
-        el("div", { class: "hd" }, avatar(p), el("div", {}, el("div", { class: "nm", text: p.dataset.name }), el("div", { class: "small muted", text: $('[name="tt_mode"]', form)?.value === "direct" ? "TikTok · Direct post" : "TikTok · goes to your inbox" }))),
-        !tt && t.title ? el("div", { style: "font-weight:600", text: t.title }) : null,
+        el("div", { class: "hd" }, avatar(p), el("div", {}, el("div", { class: "nm", text: p.dataset.name }), el("div", { class: "small muted", text: !tt ? "Telegram" : $('[name="tt_mode"]', form)?.value === "direct" ? "TikTok · Direct post" : "TikTok · goes to your inbox" }))),
         el("div", { class: "tx", text: t.caption || "" }),
         vid ? el("div", { class: "media" }, vid.v) : null);
     }

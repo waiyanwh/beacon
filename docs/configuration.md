@@ -44,6 +44,13 @@ Beacon is configured with environment variables, normally in `.env` next to `doc
 | `TIKTOK_DIRECT_POST` | `false` | `true` publishes straight to the profile (needs an audited app). `false` sends videos to the creator's TikTok inbox to finish in the app. |
 | `TIKTOK_SCOPES` | `user.info.basic,video.upload,video.publish` | Add `user.info.stats` to collect follower counts for analytics. |
 
+## Telegram
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | | Token of your bot from @BotFather. See [platforms/telegram.md](platforms/telegram.md). |
+| `TELEGRAM_API_BASE` | `https://api.telegram.org` | Address of a self-hosted [local Bot API server](https://core.telegram.org/bots/api#using-a-local-bot-api-server). With it, videos can be up to 2,000 MB instead of 50 MB. |
+
 A platform whose variables are empty simply doesn't appear under **Add Channel**.
 
 ## Logging

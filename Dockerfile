@@ -14,7 +14,7 @@ RUN touch src/main.rs && cargo build --release
 
 FROM alpine:3.21
 LABEL org.opencontainers.image.title="Beacon" \
-      org.opencontainers.image.description="Self-hosted social media scheduler for YouTube, Facebook Pages and TikTok, with an MCP server for AI agents" \
+      org.opencontainers.image.description="Self-hosted social media scheduler for YouTube, Facebook Pages, TikTok and Telegram, with an MCP server for AI agents" \
       org.opencontainers.image.source="https://github.com/waiyanwh/beacon" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 RUN apk add --no-cache ffmpeg ca-certificates tzdata su-exec && adduser -D -u 1000 beacon

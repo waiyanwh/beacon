@@ -160,6 +160,12 @@ async fn tiktok(st: &AppState, acc: &Account) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Telegram bots can read the member count, but not views or reactions of a post.
+async fn telegram(st: &AppState, acc: &Account) -> anyhow::Result<()> {
+    let members = crate::platform::telegram::member_count(st, acc).await?;
+    store_channel(st, acc.id, members, None, None).await
+}
+
 async fn kv(st: &AppState, k: &str) -> anyhow::Result<Option<String>> {
     let k = k.to_string();
     st.db.call(move |c| crate::db::kv_get(c, &k)).await
@@ -182,6 +188,7 @@ pub async fn refresh(st: &AppState, force: bool) {
             "youtube" => youtube(st, acc).await,
             "facebook" => facebook(st, acc).await,
             "tiktok" => tiktok(st, acc).await,
+            "telegram" => telegram(st, acc).await,
             _ => Ok(()),
         };
         let msg = r.err().map(|e| format!("{e:#}"));

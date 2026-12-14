@@ -7,6 +7,21 @@ pub struct OAuthApp {
     pub scopes: String,
 }
 
+/// The Telegram bot that posts to every connected channel or group.
+#[derive(Clone)]
+pub struct TelegramBot {
+    pub token: String,
+    /// https://api.telegram.org, or a self-hosted Bot API server (uploads up to 2000 MB instead of 50 MB).
+    pub api_base: String,
+}
+
+// The token must never reach a log line.
+impl std::fmt::Debug for TelegramBot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TelegramBot").field("api_base", &self.api_base).finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub bind: String,
@@ -24,6 +39,7 @@ pub struct Config {
     pub facebook: Option<OAuthApp>,
     pub tiktok: Option<OAuthApp>,
     pub tiktok_direct_post: bool,
+    pub telegram: Option<TelegramBot>,
 }
 
 fn env(k: &str) -> Option<String> {
@@ -78,6 +94,11 @@ impl Config {
                 "user.info.basic,video.upload,video.publish",
             ),
             tiktok_direct_post: env_or("TIKTOK_DIRECT_POST", "false") == "true",
+            // A token never contains quotes; drop any that were copied in with it.
+            telegram: env("TELEGRAM_BOT_TOKEN").map(|t| t.trim_matches(['"', '\'']).trim().to_string()).filter(|t| !t.is_empty()).map(|token| TelegramBot {
+                token,
+                api_base: env_or("TELEGRAM_API_BASE", crate::platform::telegram::CLOUD).trim_end_matches('/').to_string(),
+            }),
         }
     }
 
@@ -89,5 +110,9 @@ impl Config {
     }
     pub fn thumb_dir(&self) -> PathBuf {
         self.data_dir.join("thumbs")
+    }
+    /// Channel pictures a platform will not serve to a browser (Telegram).
+    pub fn avatar_dir(&self) -> PathBuf {
+        self.data_dir.join("avatars")
     }
 }

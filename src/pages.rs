@@ -18,6 +18,84 @@ pub async fn add_channel(State(st): State<AppState>) -> AppResult<Response> {
         .into_response())
 }
 
+// ---------- Telegram: connect a channel or group through the bot ----------
+
+#[derive(serde::Deserialize)]
+pub struct TelegramQuery {
+    /// Reconnecting this channel: offer to check it again instead of a new /connect.
+    channel: Option<i64>,
+    #[serde(default)]
+    code: String,
+}
+
+/// Step 1 and 2 of the Postiz-style flow: which bot to add, and the command to send in the chat.
+pub async fn telegram_form(State(st): State<AppState>, axum::extract::Query(q): axum::extract::Query<TelegramQuery>) -> AppResult<Response> {
+    use crate::platform::telegram;
+    let existing = match q.channel {
+        Some(id) => accounts::get(&st, id).await?.filter(|a| a.platform == "telegram"),
+        None => None,
+    };
+    let (bot, error) = match telegram::bot_username(&st).await {
+        Ok(b) => (Some(b), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    Ok(st
+        .render(
+            "telegram_connect.html",
+            json!({ "bot": bot, "error": error, "code": crate::app::random_hex(4), "existing": existing }),
+        )?
+        .into_response())
+}
+
+async fn telegram_connected(st: &AppState, chat_id: &str) -> anyhow::Result<String> {
+    let d = crate::platform::telegram::check_chat(st, chat_id).await?;
+    let name = d.name.clone();
+    accounts::upsert(st, "telegram", d).await?;
+    st.wake.notify_one();
+    Ok(name)
+}
+
+/// The dialog asks every two seconds whether the command has arrived.
+pub async fn telegram_poll(State(st): State<AppState>, axum::extract::Query(q): axum::extract::Query<TelegramQuery>) -> AppResult<Response> {
+    if q.code.len() != 8 || !q.code.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(crate::app::AppError::new(axum::http::StatusCode::BAD_REQUEST, "Invalid code"));
+    }
+    let problem = |msg: String| st.render("form_error.html", json!({ "error": msg })).map(IntoResponse::into_response);
+    let chat = match crate::platform::telegram::find_connect(&st, &q.code).await {
+        Ok(Some(chat)) => chat,
+        Ok(None) => return Ok(axum::http::StatusCode::NO_CONTENT.into_response()),
+        Err(e) => return problem(e.to_string()),
+    };
+    match telegram_connected(&st, &chat.to_string()).await {
+        Ok(name) => Ok(changed(&format!("Connected {name}"))),
+        Err(e) => problem(e.to_string()),
+    }
+}
+
+/// "Check again" for a channel that needs reconnecting: the chat is known, only the bot's rights changed.
+pub async fn telegram_recheck(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
+    let a = accounts::get(&st, id)
+        .await?
+        .filter(|a| a.platform == "telegram")
+        .ok_or_else(|| crate::app::AppError::new(axum::http::StatusCode::NOT_FOUND, "No such channel"))?;
+    match telegram_connected(&st, &a.external_id).await {
+        Ok(name) => Ok(changed(&format!("Connected {name}"))),
+        Err(e) => modal_error(&st, "#tg-status", &e.to_string()),
+    }
+}
+
+/// Channel pictures Beacon saved itself. Names are made by Beacon: letters, digits, dash, one extension.
+pub async fn avatar(State(st): State<AppState>, Path(name): Path<String>) -> Response {
+    let ok = name.ends_with(".jpg") && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') && name.matches('.').count() == 1;
+    if !ok {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    }
+    match tokio::fs::read(st.cfg.avatar_dir().join(&name)).await {
+        Ok(bytes) => ([(axum::http::header::CONTENT_TYPE, "image/jpeg"), (axum::http::header::CACHE_CONTROL, "private, max-age=86400")], bytes).into_response(),
+        Err(_) => axum::http::StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 pub async fn account_toggle(State(st): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
     if let Some(a) = accounts::get(&st, id).await? {
         accounts::set_disabled(&st, id, !a.disabled).await?;

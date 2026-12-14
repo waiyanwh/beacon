@@ -6,6 +6,7 @@ All notable changes to Beacon. Versions follow [semantic versioning](https://sem
 
 ### Added
 
+- **Telegram.** Post text, a photo or a video to Telegram channels and groups through your own bot. Set `TELEGRAM_BOT_TOKEN`, then **Add Channel → Telegram**: add the bot to the channel as an administrator and send the `/connect` command shown there. Telegram's bot limits apply: video 50 MB (2,000 MB with a local Bot API server via `TELEGRAM_API_BASE`), photo 10 MB, 1,024 characters of text with media and 4,096 without. See [docs/platforms/telegram.md](docs/platforms/telegram.md).
 - **Facebook first comment.** A "First comment" field in Facebook Settings (and `facebook.first_comment` in MCP `create_post`): the Page comments on its own post right after it goes live. Stories are skipped. A failed comment leaves the post published with a warning. Needs the `pages_manage_engagement` permission: reconnect Facebook once after updating.
 
 ### Fixed

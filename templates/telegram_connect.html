@@ -1,0 +1,29 @@
+{% import "icons.html" as i %}
+<div class="overlay" data-modal>
+  <div class="modal-pos" data-backdrop>
+    <div class="modal" style="width:520px">
+      <div class="mtitle">{{ 'Reconnect ' ~ existing.name if existing else 'Add Telegram' }}</div>
+      <button class="mclose" type="button" data-close>{{ i.close() }}</button>
+      {% if not bot %}
+      <div class="err-box">{{ error }}</div>
+      {% else %}
+      <div style="display:flex;flex-direction:column;gap:14px">
+      {% if existing %}
+      <div>Make <a href="https://t.me/{{ bot }}" target="_blank" rel="noopener" style="text-decoration:underline">@{{ bot }}</a> an administrator of <b>{{ existing.name }}</b> with <b>Post messages</b> turned on, then check again.</div>
+      <div><button class="btn primary" type="button" hx-post="/accounts/{{ existing.id }}/telegram-check" hx-swap="none">Check again</button></div>
+      <div class="small muted">If the bot was removed, add it again and send this command in the channel or group:</div>
+      {% else %}
+      <div>Please add the following bot to your Telegram channel or group as an administrator:</div>
+      <div class="caption-box"><a href="https://t.me/{{ bot }}" target="_blank" rel="noopener" style="text-decoration:underline">@{{ bot }}</a></div>
+      <div>Then send the following command in the channel or group:</div>
+      {% endif %}
+      <div style="display:flex;gap:10px;align-items:center">
+        <div class="caption-box" style="flex:1"><code>/connect {{ code }}</code></div>
+        <button type="button" class="btn simple sm" data-copy="/connect {{ code }}" data-copy-msg="Command copied. Paste it in the channel.">Copy</button>
+      </div>
+      <div id="tg-status" hx-get="/channels/telegram/poll?code={{ code }}" hx-trigger="every 2s" hx-swap="innerHTML"><span class="muted">Waiting for the command…</span></div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>

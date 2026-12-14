@@ -32,21 +32,21 @@
         <div class="ch-row {% if a.disabled %}disabled{% endif %}" data-channel="{{ a.id }}" {% if customers %}draggable="true"{% endif %} title="{{ a.name }}{% if a.status != 'ok' %} — {{ a.status_detail or 'Reconnect needed' }}{% endif %}">
           <div class="bar"></div>
           {% if a.status != 'ok' %}
-          <a class="ch-avatar" href="/oauth/{{ a.platform }}/start" title="Channel disconnected, click to reconnect">
+          <a class="ch-avatar" {{ m.reconnect(a) }} title="Channel disconnected, click to reconnect">
             {{ m.pic(a, 'pic') }}<span class="ch-reauth"></span><span class="ch-reauth-dot">!</span>{{ m.badge(a.platform, 'badge-img') if a.platform != 'youtube' else m.badge('youtube', 'badge-yt') }}
           </a>
           {% else %}
           <div class="ch-avatar">{{ m.pic(a, 'pic') }}{% if a.platform == 'youtube' %}<img class="badge-yt" src="/assets/img/youtube.svg" alt="">{% else %}<img class="badge-img" src="/assets/img/{{ a.platform }}.png" alt="">{% endif %}</div>
           {% endif %}
           {% set soon = a.refresh_expires_at and a.refresh_expires_at < now_ts + 7 * 86400 %}
-          <div class="ch-name">{{ a.name }}{% if soon and a.status == 'ok' %}<div class="small" style="color:var(--warn)" title="Reconnect before it expires so posts keep working">Login expires <span data-ts-rel="{{ a.refresh_expires_at }}">soon</span> · <a href="/oauth/{{ a.platform }}/start" style="text-decoration:underline">reconnect</a></div>{% endif %}</div>
+          <div class="ch-name">{{ a.name }}{% if soon and a.status == 'ok' %}<div class="small" style="color:var(--warn)" title="Reconnect before it expires so posts keep working">Login expires <span data-ts-rel="{{ a.refresh_expires_at }}">soon</span> · <a {{ m.reconnect(a) }} style="text-decoration:underline">reconnect</a></div>{% endif %}</div>
           <button class="ch-dots" type="button" aria-label="Manage {{ a.name }}" data-menu="ch-menu-{{ a.id }}">{{ i.dots() }}</button>
           <div class="pop-menu" id="ch-menu-{{ a.id }}" hidden>
             {% if not a.disabled and a.status == 'ok' %}
             <button class="item" hx-get="/posts/new?channel={{ a.id }}" hx-target="#modal-root">{{ i.plus() }} Create a new post</button>
             {% endif %}
             <button class="item" hx-get="/accounts/{{ a.id }}/customer" hx-target="#modal-root">{{ i.user_add() }} Move / add to customer</button>
-            <a class="item" href="/oauth/{{ a.platform }}/start">{{ i.refresh() }} Reconnect channel</a>
+            <a class="item" {{ m.reconnect(a) }}>{{ i.refresh() }} Reconnect channel</a>
             <button class="item" hx-post="/accounts/{{ a.id }}/toggle" hx-swap="none">{{ i.settings() }} {{ 'Enable channel' if a.disabled else 'Disable channel' }}</button>
             <button class="item danger" hx-post="/accounts/{{ a.id }}/delete" hx-swap="none" data-confirm-yes="Yes, remove it!" hx-confirm="Remove {{ a.name }}? Posts for this channel are removed from Beacon (nothing is deleted on {{ a.platform }}).">{{ i.trash_sm() }} Remove</button>
           </div>
@@ -62,7 +62,7 @@
   {% else %}
   <div class="ch-empty">
     <h3>No channels yet</h3>
-    <div class="muted">Connect YouTube, Facebook Pages or TikTok to start posting.</div>
+    <div class="muted">Connect YouTube, Facebook Pages, TikTok or Telegram to start posting.</div>
   </div>
   {% endif %}
   <div class="version">Beacon v{{ app_version }}</div>
@@ -71,7 +71,7 @@
   {% set bad = accounts|selectattr('status', 'ne', 'ok')|list %}
   {% if bad %}
   <div class="note-box" style="border-radius:0;background:rgba(239,68,68,.12);color:#fecaca;padding:12px 20px">
-    {{ bad|length }} channel{{ 's' if bad|length > 1 }} need{{ 's' if bad|length == 1 }} reconnecting: {% for a in bad %}<a href="/oauth/{{ a.platform }}/start" style="text-decoration:underline">{{ a.name }}</a>{{ ', ' if not loop.last }}{% endfor %}. Their posts wait until you reconnect.
+    {{ bad|length }} channel{{ 's' if bad|length > 1 }} need{{ 's' if bad|length == 1 }} reconnecting: {% for a in bad %}<a {{ m.reconnect(a) }} style="text-decoration:underline">{{ a.name }}</a>{{ ', ' if not loop.last }}{% endfor %}. Their posts wait until you reconnect.
   </div>
   {% endif %}
 <section class="main" id="calendar" style="flex:1;min-height:0">

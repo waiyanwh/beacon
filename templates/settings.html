@@ -13,7 +13,7 @@
   <h3 style="font-size:20px;margin:24px 0 0">Platforms</h3>
   <div class="scard">
     {% for p in platforms %}
-    <div class="srow"><div><div>{{ p.name }}</div><div class="d">Redirect URI to add in the developer console: <code>{{ base_url }}/oauth/{{ p.id }}/callback</code></div></div><div class="{{ '' if p.configured else 'muted' }}">{{ 'Configured' if p.configured else 'Missing keys' }}</div></div>
+    <div class="srow"><div><div>{{ p.name }}</div><div class="d">{% if p.id == 'telegram' %}Bot token from @BotFather, set as <code>TELEGRAM_BOT_TOKEN</code>. No redirect URI needed.{% else %}Redirect URI to add in the developer console: <code>{{ base_url }}/oauth/{{ p.id }}/callback</code>{% endif %}</div></div><div class="{{ '' if p.configured else 'muted' }}">{{ 'Configured' if p.configured else ('Missing token' if p.id == 'telegram' else 'Missing keys') }}</div></div>
     {% endfor %}
   </div>
   <div class="scard">
